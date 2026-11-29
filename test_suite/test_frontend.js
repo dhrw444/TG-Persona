@@ -16,7 +16,7 @@ function formOf(id){
   return html.slice(start,next<0?html.length:next);
 }
 
-const js=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const js=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]).sort((a,b)=>b.length-a.length)[0];
 const elements=new Map(),calls=[],intervals=new Map(),readers=[];let intervalId=0,nodeId=0;
 class MockFileReader{
   constructor(){readers.push(this)}
@@ -70,7 +70,7 @@ run(slice('// ---------- AI API 池 ----------','// ---------- 状态 ----------
 run(slice('// ---------- 账号请求范围 ----------','async function api('));
 run(slice('// ---------- 安全图标与共享图标库 ----------','let autos=[], editAuto=null, editAutoAccount=null;'));
 run(slice('// ---------- 可视化步骤编辑器 ----------','const autoGroupSel='));
-run(slice('let allGroups=[];','async function loadDialogs'));
+run(slice('let allGroups=[], watchedGroups=[]','async function addGroup(id,name)'));
 run(slice('function signinRecognitionMode(a){','function dupAuto'));
 run('let autos=[],editAuto=null,editAutoAccount=null;');
 run(slice('function editAutoItem(id){','function pickGrabAct(v){'));
@@ -114,15 +114,86 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert.deepStrictEqual(calls.filter(x=>x[0]==='addGroup').at(-1),['addGroup','-100123',name]);
     assert.strictEqual(run('globalThis.__injected'),0);
   });
-  await test('数字群ID和空群名正常渲染',async()=>{
-    context.groupInput=[{chat_id:-10012,name:null,watched:false}];run('allGroups=groupInput;renderGroups()');
+  await test('数字群ID和空群名正常渲染，ID可搜索',async()=>{
+    context.groupInput=[{chat_id:-10012,name:null,watched:false}];run('allGroups=groupInput;watchedGroups=[];renderGroups()');
+    assert(element('#gAll').innerHTML.includes('data-add-group="-10012"'));
+    element('#gSearch').value='-10012';run('renderGroups()');
     assert(element('#gAll').innerHTML.includes('data-add-group="-10012"'));
     element('#gSearch').value='hello';run('renderGroups()');
-    assert(element('#gAll').innerHTML.includes('没有更多群'));element('#gSearch').value='';
+    assert(element('#gAll').innerHTML.includes('没有匹配的群'));element('#gSearch').value='';
   });
-  await test('取消监听通过事件委托传递ID',async()=>{
-    element('#gWatched').listeners.click({target:{closest:()=>({dataset:{removeGroup:'-10012'}})}});
+  await test('已监听/未监听筛选与搜索覆盖全部群',async()=>{
+    context.groupInput=[{chat_id:-1,name:'已监听群',watched:true},{chat_id:-2,name:'未监听群',watched:false}];
+    context.watchedInput=[{chat_id:-1,name:'已监听群'},{chat_id:-3,name:'只在监听列表里的群'}];
+    run('allGroups=groupInput;watchedGroups=watchedInput;groupView="watched";renderGroups()');
+    let markup=element('#gAll').innerHTML;
+    assert(markup.includes('已监听群')&&markup.includes('只在监听列表里的群')&&!markup.includes('未监听群'));
+    assert.strictEqual(element('#gCnt').textContent,'2');
+    run('groupView="unwatched";renderGroups()');
+    assert(element('#gAll').innerHTML.includes('未监听群')&&!element('#gAll').innerHTML.includes('已监听群'));
+  });
+  await test('取消监听通过统一列表事件委托传递ID',async()=>{
+    run('groupView="all";renderGroups()');
+    element('#gAll').listeners.click({target:{closest:()=>({dataset:{removeGroup:'-10012'}})}});
     assert.deepStrictEqual(calls.at(-1),['removeGroup','-10012']);
+  });
+  await test('日志常用分类包含观看保活，其余走下拉',async()=>{
+    const area=html.slice(html.indexOf('<div class="seg log-kinds" id="logSeg">'),html.indexOf('<div class="card" id="logList">'));
+    assert(area.includes('data-k="emby"')&&area.includes('观看保活'));
+    assert(area.includes('id="logKindMore"')&&area.includes('<option value="scheduled_register"'));
+    assert(!area.includes('<button data-k="scheduled_register"'));
+    assert.strictEqual((html.match(/id="logMore"/g)||[]).length,1);
+  });
+  await test('群组统一列表筛选、ID搜索和批量入口存在',async()=>{
+    const area=html.slice(html.indexOf('id="groupListCard"'),html.indexOf('<section id="tab-rules"'));
+    for(const v of ['all','watched','unwatched'])assert(area.includes('data-group-filter="'+v+'"'));
+    assert(area.includes('id="gBatchToggle"')&&area.includes('id="gBatchAdd"'));
+    assert(area.includes('搜索群名或群 ID'));
+    assert(html.includes('.search input{width:100%;padding-left:12px;padding-right:40px}'));
+  });
+  await test('深色顶部减重与底部托底样式存在',async()=>{
+    assert(html.includes('--acc-line:#8fa957'));
+    assert(html.includes('html[data-theme="light"]{--acc-line:#527923}'));
+    assert(html.includes('border-left-width:2px;border-left-color:var(--acc-line)'));
+    assert(html.includes('html[data-theme="dark"] .seg button.on{background:rgba(209,248,121,.10)'));
+    assert(html.includes('html[data-theme="dark"] .tabbar{background:linear-gradient(180deg,rgba(31,72,60,.98)'));
+    assert(html.includes('html[data-theme="light"] .tabbar{background:linear-gradient(180deg,#edf2e0'));
+    assert(html.includes('.tabbar .tb{padding:7px 0 9px;gap:3px;font-size:11px}'));
+    assert(html.includes('.tb-ic{width:32px;height:28px}.tb-ic svg{width:22px;height:22px}'));
+    assert(!html.includes('padding-bottom:max(24px,env(safe-area-inset-bottom))'));
+    assert(html.includes('padding:20px 16px calc(92px + env(safe-area-inset-bottom))'));
+    assert(html.includes("if(typeof navigator!=='undefined'&&/Android/i.test(navigator.userAgent))document.documentElement.classList.add('is-android')"));
+    assert(html.includes('html.is-android .tabbar{left:28px;right:28px;bottom:28px'));
+    assert(html.includes('html.is-android main{padding-bottom:calc(92px + 64px)}'));
+    assert(html.includes('M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2')&&html.includes('M22 21v-2a4 4 0 0 0-3-3.87'));
+    assert(html.includes('.logo .dot.on{background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft);animation:pulse 2s infinite}'));
+    assert(html.includes('id="t-autos" onclick="goTab(\'autos\')"')&&html.includes('</svg></span>自动</div>'));
+  });
+  await test('自动化分类筛选与AI试跑合并，导出入移到设置',async()=>{
+    const autos=html.slice(html.indexOf('<section id="tab-autos">'),html.indexOf('<section id="tab-groups">'));
+    const settings=html.slice(html.indexOf('<section id="tab-settings">'),html.indexOf('</main>'));
+    for(const v of ['all','signin','register','interact','keepalive','custom'])assert(autos.includes('data-auto-view="'+v+'"'));
+    assert(autos.includes('id="aiToolTabs"')&&autos.includes('id="aiRunPane"')&&!autos.includes('id="aiRunCard"'));
+    assert(!autos.includes('id="configExportAll"')&&settings.includes('id="configExportAll"'));
+    assert(settings.includes('</svg>系统与设置</span>')&&settings.includes('</svg>导入与导出</span>')&&settings.includes('</svg>AI学习拓展</span>'));
+  });
+  await test('统一备份上传控件包含开关时间账号与手动入口',async()=>{
+    const settings=html.slice(html.indexOf('<section id="tab-settings">'),html.indexOf('</main>'));
+    for(const id of ['unifiedBackupEnabled','unifiedBackupTime','unifiedBackupAccount','unifiedBackupSave','unifiedBackupNow','unifiedBackupStatus'])assert(settings.includes('id="'+id+'"'));
+    assert(settings.includes('一条消息发送全部备份'));
+    assert(settings.includes('各文件原来的单独上传时间全部失效'));
+    assert(js.includes('function syncUnifiedBackupForm')&&js.includes('/api/migration/unified-backup'));
+  });
+  await test('移动端字号与触控放大已回滚，保留原紧凑尺寸',async()=>{
+    const css=html.slice(0,html.indexOf('</style>'));
+    const mobile=css.slice(css.indexOf('@media(max-width:560px)'));
+    assert(!mobile.includes('font-size:16px;min-height:44px'));
+    assert(!mobile.includes('.auto-cats button{flex:1 1 calc(33.33% - 6px);min-height:44px'));
+    assert(!mobile.includes('.icon{width:44px;height:44px}'));
+    assert(!mobile.includes('.fold .fold-h{min-height:44px}'));
+    assert(mobile.includes('.card{padding:10px;border-radius:13px;margin-bottom:8px}'));
+    assert(mobile.includes('.auto-cats button{min-height:30px;padding:5px 9px}'));
+    assert(mobile.includes('.stat-v{font-size:22.5px}'));
   });
   await test('位图验证码直接显示且不泄露答案',async()=>{
     context.api=async()=>({image:'data:image/png;base64,aGVsbG8=',required:true});
@@ -837,7 +908,7 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
   // 整份真实前端脚本在独立离线 VM 中运行，避免仅测试复制实现。
   const fullCalls=[],downloaded=[],timers=[],store=new Map(),sessionStore=new Map();
   const q=id=>element('#full-'+id);
-  const fullDocument={visibilityState:'visible',listeners:{},addEventListener(t,fn){this.listeners[t]=fn},querySelector:q,querySelectorAll:()=>[],getElementById:id=>q('#'+id),documentElement:{dataset:{}},body:{style:{},appendChild(n){downloaded.push(n);return n}},createElement(){const node=q('node-'+(++nodeId));Object.defineProperty(node,'innerHTML',{get(){return ''},set(){throw new Error('新功能禁止不可信 HTML sink')}});return node}};
+  const fullDocument={visibilityState:'visible',listeners:{},addEventListener(t,fn){this.listeners[t]=fn},querySelector:q,querySelectorAll:()=>[],getElementById:id=>q('#'+id),documentElement:{dataset:{},style:{}},body:{style:{},appendChild(n){downloaded.push(n);return n}},createElement(){const node=q('node-'+(++nodeId));Object.defineProperty(node,'innerHTML',{get(){return ''},set(){throw new Error('新功能禁止不可信 HTML sink')}});return node}};
   const app=vm.createContext({console,FileReader:MockFileReader,Blob,URL:Object.assign(class extends URL {},{createObjectURL(blob){fullCalls.push(['blob',blob]);return 'blob:mock-config'},revokeObjectURL(url){fullCalls.push(['revoke',url])}}),document:fullDocument,window:{confirm(message){fullCalls.push(['confirm',message]);return false}},confirm:()=>false,sessionStorage:{getItem:k=>sessionStore.get(k)||null,setItem:(k,v)=>sessionStore.set(k,String(v))},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,String(v))},fetch(){throw new Error('离线测试禁止真实网络')},setTimeout(fn){timers.push(fn);return timers.length},clearTimeout(){},setInterval(){return 1},clearInterval(){},btoa:s=>Buffer.from(s,'binary').toString('base64'),unescape,encodeURIComponent});
   const ex=s=>vm.runInContext(s,app),copy=x=>JSON.parse(JSON.stringify(x));
   ex(js.replace(/\nbootstrap\(\);\s*$/,''));
@@ -845,6 +916,14 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
   const mockConfig=(name='纯配置')=>({format:'tg-persona-config',schema_version:1,account:{id:'default',label:'默认'},automations:[{type:'custom',name,target:'@dummy',custom_trigger:'{"mode":"manual"}',custom_steps:'[{"t":"send","to":"target","text":"/start","reply":false}]',enabled:1}],rules:[],watched_groups:[]});
   function useConfig(data=mockConfig()){q('#configFile').files=[{name:'backup.json',type:'application/json',size:1024}];ex('readConfigFile()');readers.at(-1).complete(JSON.stringify(data))}
   function resetBatch(kind='window'){ex('batchBusy=false;selectedAutoIds=new Set([1,2]);invalidateBatchPreview()');q('#batchKind').value=kind;q('#batchStart').value='08:00';q('#batchEnd').value='12:00';q('#batchEvery').value='1';q('#batchUnit').value='60'}
+  await test('浅色主题同步 iOS Safari 系统栏取色与 html 背景',async()=>{
+    const meta=q('meta[name="theme-color"]');
+    ex("applyTheme('light')");
+    assert.strictEqual(meta.getAttribute('content'),'#f3f2e9');assert.strictEqual(app.document.documentElement.style.backgroundColor,'#f3f2e9');assert.strictEqual(app.document.documentElement.style.colorScheme,'light');assert.strictEqual(app.document.documentElement.dataset.theme,'light');
+    ex("applyTheme('dark')");
+    assert.strictEqual(meta.getAttribute('content'),'#0b211e');assert.strictEqual(app.document.documentElement.style.backgroundColor,'#0b211e');assert.strictEqual(app.document.documentElement.dataset.theme,'dark');
+    assert(html.includes('<meta name="theme-color" id="themeColor"'));assert(html.includes("localStorage.getItem('tgp_theme')"));
+  });
   await test('自定义表单只提供最新六类步骤、严格JSON和移动触控约束',async()=>{
     const form=formOf('custom');
     for(const type of ['send','wait','click','wait_reply','extract','captcha'])assert(form.includes("fillStep('"+type+"')"));
@@ -1400,11 +1479,91 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     assert(html.includes('peopleAutoDistill'));
     assert(html.includes('每攒够 10 条'));
   });
+  await test('旧水群频率超出上限时回填到边界并标明具体字段',async()=>{
+    app.legacyFreqJob={id:90,name:'旧频率任务',enabled:1,groups:'-1001',start_time:'09:00',end_time:'22:00',prompt:'旧人格',provider_ids:'',reaction:'',gap_min:1,gap_max:60,active_minutes:60,budget_messages:0};
+    ex("selectedAccount='legacy-freq';accountEpoch++;watchedGroups=[{chat_id:'-1001',name:'群'}];waterAIJobs=[legacyFreqJob];openWaterAIJobForm(90)");
+    assert.strictEqual(q('#waterAiJobGapMax').value,'30');
+    assert.strictEqual(q('#waterAiJobActiveMinutes').value,'30');
+    assert(!q('#waterAiFrequencyNotice').classList.contains('hidden'));
+    assert(q('#waterAiFrequencyNotice').textContent.includes('60→30'));
+    q('#waterAiJobGapMax').value='60';q('#waterAiJobActiveMinutes').value='30';q('#waterAiJobName').value='旧频率任务';ex("waterAIJobGroupSel=new Set(['-1001'])");
+    const requests=[];app.api=async(p,o)=>{requests.push([p,o]);return {ok:true}};
+    await ex('saveWaterAIJob()');
+    assert.strictEqual(requests.length,0);
+    assert(q('#toast').textContent.includes('兜底最多分钟须为 1–30 的整数'));
+    assert.strictEqual(q('#waterAiJobGapMax').getAttribute('aria-invalid'),'true');
+    ex('resetWaterAIJobForm()');
+  });
+  await test('总览驾驶舱渲染今日执行、接下来任务和系统状态',async()=>{
+    ex("selectedAccount='dash-a';accountEpoch++");
+    const dashboardMock={today:{success:12,failed:2,pending:1,total:15,success_rate:85.7,running:1,queued:0,last_failure:{task_id:7,name:'主号签到',ts:1795902000,error:'按钮未找到',category:'button',category_label:'按钮不匹配'}},upcoming:[{id:1,name:'主号签到',type:'signin',type_label:'签到',target:'@SignBot',next_run_at:1795905600,running:false,queued:false},{id:2,name:'群聊保号',type:'keepalive',type_label:'群聊保号',target:'Emby 群',next_run_at:1795912800,running:false,queued:false}],health:{open:2,failed_events:5,days:7,categories:[{key:'button',label:'按钮不匹配',count:1},{key:'timeout',label:'等待超时',count:1}],issues:[{id:7,name:'主号签到',type:'signin',type_label:'签到',status:'failed',running:false,queued:false,retry_count:2,retry_limit:3,last_attempt:1795902000,last_failure_ts:1795902000,fail_count:4,error:'按钮未找到',category:'button',category_label:'按钮不匹配',hint:'核对按钮匹配',can_retry:true,can_confirm:true},{id:8,name:'晚间红包',type:'redpacket',type_label:'红包',status:'unconfirmed',running:false,queued:false,retry_count:1,retry_limit:2,last_attempt:1795901800,last_failure_ts:1795901800,fail_count:1,error:'等待超时',category:'timeout',category_label:'等待超时',hint:'检查机器人',can_retry:true,can_confirm:false}]},ai:{used:900,limit:1000,warning:true,paused:false},session:{logged_in:true,phase:'ready',error:''},backup:{enabled:true,mode:'统一上传',time:'03:30',last_run:'2026-11-29 03:30',last_error:''},now:'2026-11-29 09:00'};
+    const requests=[];app.api=async(p,o)=>{requests.push([p,o]);assert.strictEqual(p,'/api/dashboard?days=7');assert.strictEqual(o._account.id,'dash-a');return copy(dashboardMock)};
+    await ex('loadDashboard(true)');assert.strictEqual(q('#dashOk').textContent,'12');assert.strictEqual(q('#dashFail').textContent,'2');assert(q('#dashTodaySub').textContent.includes('85.7%'));assert(q('#dashNext').innerHTML.includes('主号签到'));assert(q('#healthList').innerHTML.includes('按钮不匹配'));assert(q('#healthList').innerHTML.includes('晚间红包'));assert(q('#sysTokens').textContent.includes('900'));assert(q('#sysBackup').textContent.includes('统一上传'));assert.strictEqual(requests.length,1);
+  });
+  await test('任务健康分类筛选和重试提交只带任务与动作',async()=>{
+    ex("selectedAccount='dash-b';accountEpoch++");
+    const dashboardMock={today:{success:0,failed:0,pending:0,total:0,success_rate:0,running:0,queued:0,last_failure:null},upcoming:[],health:{open:2,failed_events:5,days:7,categories:[{key:'button',label:'按钮不匹配',count:1},{key:'timeout',label:'等待超时',count:1}],issues:[{id:7,name:'主号签到',type:'signin',type_label:'签到',status:'failed',running:false,queued:false,retry_count:2,retry_limit:3,last_attempt:1,last_failure_ts:1,fail_count:1,error:'按钮未找到',category:'button',category_label:'按钮不匹配',hint:'核对按钮匹配',can_retry:true,can_confirm:true},{id:8,name:'晚间红包',type:'redpacket',type_label:'红包',status:'unconfirmed',running:false,queued:false,retry_count:1,retry_limit:2,last_attempt:1,last_failure_ts:1,fail_count:1,error:'等待超时',category:'timeout',category_label:'等待超时',hint:'检查机器人',can_retry:true,can_confirm:false,can_mark_failed:true}]},ai:{used:0,limit:0,warning:false,paused:false},session:{logged_in:true,phase:'ready',error:''},backup:{enabled:false,mode:'',time:'',last_run:'',last_error:''},now:'2026-11-29 09:00'};
+    const requests=[];app.api=async(p,o)=>{requests.push([p,o]);if(p.startsWith('/api/anomalies/'))return {ok:true};assert.strictEqual(p,'/api/dashboard?days=7');return copy(dashboardMock)};
+    await ex('loadDashboard(true)');ex("healthFilter='button';renderHealth()");assert(q('#healthList').innerHTML.includes('主号签到'));assert(!q('#healthList').innerHTML.includes('晚间红包'));assert.strictEqual(q('#healthMore').classList.contains('hidden'),true);
+    const oldLoadAutos=app.loadAutos,oldLoadState=app.loadState,oldConfirm=app.window.confirm;app.loadAutos=()=>{};app.loadState=()=>{};app.window.confirm=()=>true;
+    await ex("healthAction(7,'retry_once')");const resolve=requests.find(([p,o])=>p==='/api/anomalies/7/resolve');assert(resolve);assert.strictEqual(resolve[1].method,'POST');assert.deepStrictEqual(JSON.parse(resolve[1].body),{action:'retry_once'});assert.strictEqual(resolve[1]._account.id,'dash-b');
+    app.loadAutos=oldLoadAutos;app.loadState=oldLoadState;app.window.confirm=oldConfirm;
+  });
+  await test('已阅与标记失败提交对应动作并保留其他健康操作',async()=>{
+    const oldAccount=ex('selectedAccount'),oldEpoch=ex('accountEpoch');
+    ex("selectedAccount='dash-c';accountEpoch++");
+    const dashboardMock={today:{success:0,failed:0,pending:1,total:1,success_rate:0,running:0,queued:0,last_failure:null},upcoming:[],health:{open:1,failed_events:1,days:7,categories:[{key:'pending',label:'待确认',count:1}],issues:[{id:9,name:'待确认签到',type:'signin',type_label:'签到',status:'unconfirmed',running:false,queued:false,retry_count:0,retry_limit:2,last_attempt:1,last_failure_ts:1,fail_count:1,error:'等待最终回复超时',category:'pending',category_label:'待确认',hint:'确认或标记失败',can_retry:true,can_confirm:true,can_mark_failed:true}]},ai:{used:0,limit:0,warning:false,paused:false},session:{logged_in:true,phase:'ready',error:''},backup:{enabled:false,mode:'',time:'',last_run:'',last_error:''},now:'2026-11-29 09:00'};
+    const requests=[];app.api=async(p,o)=>{requests.push([p,o]);if(p.startsWith('/api/anomalies/'))return {ok:true};assert.strictEqual(p,'/api/dashboard?days=7');return copy(dashboardMock)};
+    await ex('loadDashboard(true)');const markup=q('#healthList').innerHTML;
+    assert(markup.includes('标记失败'));assert(markup.includes('已阅'));assert(markup.includes('重试'));assert(markup.includes('确认成功'));
+    const oldLoadAutos=app.loadAutos,oldLoadState=app.loadState,oldConfirm=app.window.confirm;app.loadAutos=()=>{};app.loadState=()=>{};app.window.confirm=()=>true;
+    await ex("healthAction(9,'mark_failed')");let resolve=requests.filter(([p])=>p==='/api/anomalies/9/resolve').at(-1);assert.deepStrictEqual(JSON.parse(resolve[1].body),{action:'mark_failed'});
+    await ex("healthAction(9,'ack')");resolve=requests.filter(([p])=>p==='/api/anomalies/9/resolve').at(-1);assert.deepStrictEqual(JSON.parse(resolve[1].body),{action:'ack'});
+    app.loadAutos=oldLoadAutos;app.loadState=oldLoadState;app.window.confirm=oldConfirm;app.api=realApi;ex(`selectedAccount=${JSON.stringify(oldAccount)};accountEpoch=${oldEpoch}`);
+  });
+  await test('自动与设置只对外层折叠卡启用长按排序',async()=>{
+    assert(html.includes('function setupLongPressReorder'));
+    assert(html.includes("REORDER_KEYS={autos:'tgp_order_autos',settings:'tgp_order_settings'}"));
+    assert(html.includes("card.parentElement!==section")&&html.includes("card.classList.contains('fold')"));
+    assert(html.includes("setupLongPressReorder(document.querySelector('#tab-autos'),REORDER_KEYS.autos)"));
+    assert(html.includes("setupLongPressReorder(document.querySelector('#tab-settings'),REORDER_KEYS.settings)"));
+    assert(html.includes('id="configIoCard"'));
+    assert(html.includes("ghost.classList.remove('open','reordering')")&&html.includes('.reorder-ghost{position:fixed!important'));
+    assert(html.includes('#tab-autos>.card.fold>.fold-h .cnt')&&html.includes('#tab-settings>.card.fold>.fold-h .cnt'));
+    assert(html.includes('.id-card .grow{flex:1;min-width:0}'));
+    assert(html.includes('.reorder-ghost .cnt{display:none}')&&html.includes('function reorderLayoutTop'));
+    assert(html.includes("api('/api/ui-order'")&&html.includes("method:'PUT'")&&html.includes('ui-order(?:'));
+    assert(html.includes("document.addEventListener('touchmove'")&&html.includes('{passive:false}'));
+    const autos=['registerHubCard','redpacketCard','gameCard','waterAiCard','signinCard','aiTestCard','keepaliveCard','embyKaCard','customCard','aiAssistantCard'];
+    let last=-1;for(const id of autos){const pos=html.indexOf('id="'+id+'"');assert(pos>last);last=pos;}
+  });
+  await test('总览功能演示四场景轮播与互动辩解',async()=>{
+    assert(html.includes('id="featureDemo"'));
+    const demos=['signin','water','keep','interact'];
+    for(const key of demos){
+      assert(html.includes('data-demo="'+key+'"'));
+      assert(html.includes('data-scene="'+key+'"'));
+    }
+    assert(html.includes('验证码已识别'));
+    assert(html.includes('群聊水群')&&html.includes('class="demo-typing"'));
+    assert(html.includes('浏览详情页 · 自动起播')&&html.includes('模拟拖动进度'));
+    assert(html.includes('群友：抢这么快，是脚本吧？')&&html.includes('手速快而已，真人在线'));
+    assert(html.includes("interact:['AUTO / INTERACT','互动']"));
+    assert(html.includes("water:['AUTO / CHAT','水群']"));
+    assert(html.includes('4500')&&html.includes('%tabs.length'));
+    assert(html.includes("card.addEventListener('mouseenter',stop)")&&html.includes("document.addEventListener('visibilitychange'"));
+  });
+  await test('观看保号最近执行与账号详情左对齐',async()=>{
+    const code=slice('function renderEmbyAccounts(){','box.onclick=e=>');
+    assert(code.indexOf('最近执行')<code.indexOf('auto-actions'));
+    assert(code.includes('margin-top:2px'));
+    assert(code.lastIndexOf('auto-actions')>code.indexOf('最近执行'));
+  });
   await test('共享库修改后旧图标选择失效，重新加载再选择',async()=>{
     ex('openIconPicker();acceptIcons(iconsFixture)');const old=q('#iconGrid').children[0];const before=q('#sIconUrl').value;app.api=async()=>({libraries:[{id:'l',enabled:false}],ok:true});await ex("updateIconLibrary('l',{enabled:false})");old.listeners.click();assert.strictEqual(q('#sIconUrl').value,before);assert.strictEqual(ex('iconsLoaded'),false);assert.strictEqual(q('#iconGrid').children.length,0);
   });
   await test('统一设置保存响应晚于切换账号，不覆写新表单状态',async()=>{
-    ex("signinGlobalBusy=false;signinGlobalDirty=true;signinGlobal={enabled:false,start:'00:05',end:'00:41'}");q('#signinGlobalEnabled').checked=true;q('#signinGlobalStart').value='02:00';q('#signinGlobalEnd').value='02:30';let resolve;app.api=()=>new Promise(r=>resolve=r);const pending=ex('saveSigninGlobal()');
+    app.loadAutos=async()=>{};app.loadState=app.loadSettings=app.loadWebSignins=app.loadRules=app.loadRuleGroups=app.loadDialogs=app.loadLogs=app.renderTgCard=app.loadEmbyTemplates=app.loadEmbyAccounts=()=>{};ex("signinGlobalBusy=false;signinGlobalDirty=true;signinGlobal={enabled:false,start:'00:05',end:'00:41'}");q('#signinGlobalEnabled').checked=true;q('#signinGlobalStart').value='02:00';q('#signinGlobalEnd').value='02:30';let resolve;app.api=()=>new Promise(r=>resolve=r);const pending=ex('saveSigninGlobal()');
     ex("switchAccount('d')");q('#signinGlobalStart').value='04:00';const result=q('#signinGlobalResult').textContent;resolve({ok:true});await pending;assert.strictEqual(q('#signinGlobalStart').value,'04:00');assert.strictEqual(q('#signinGlobalResult').textContent,result);assert.strictEqual(ex('signinGlobal.enabled'),false);assert(!q('#signinGlobalSave').disabled);
   });
   await test('页面刷新按账号恢复展开状态，缓存中的恶意或非整数ID过滤，换账号清空',async()=>{
@@ -1542,7 +1701,7 @@ async function test(name,fn){await fn();count++;console.log('通过：'+name)}
     for(let i=1;i<=5;i++)assert(control[1].includes('value="'+i+'"'));assert(html.includes('按任务列表顺序，每批两个；整轮结束再排失败重试'));
   });
   await test('设置并发按账号载入保存且迟到响应不覆盖新账号',async()=>{
-    app.loadTz=app.loadSessions=app.loadAIProviders=()=>{};ex("selectedAccount='settings-a';accountEpoch++");let resolves=[];app.api=()=>new Promise(r=>resolves.push(r));
+    app.loadTz=app.loadSessions=app.loadAIProviders=()=>{};app.loadAutos=async()=>{};ex("selectedAccount='settings-a';accountEpoch++");let resolves=[];app.api=()=>new Promise(r=>resolves.push(r));
     const old=ex('loadSettings()');ex("selectedAccount='settings-b';accountEpoch++");const fresh=ex('loadSettings()');
     resolves[1]({task_concurrency:'5'});await fresh;assert.strictEqual(q('#sTaskConcurrency').value,'5');
     resolves[0]({task_concurrency:'1'});await old;assert.strictEqual(q('#sTaskConcurrency').value,'5');
