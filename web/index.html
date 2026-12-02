@@ -49,18 +49,20 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .bg-aura{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;contain:strict}
 .bg-aura i{position:absolute;display:block;border-radius:50%;transform:translate3d(-50%,-50%,0);will-change:transform;
   animation:auraFloat var(--aura-dur,30s) ease-in-out infinite alternate}
-.bg-aura .ba1{width:1100px;height:1100px;left:50%;top:68%;background:radial-gradient(circle,var(--aura-a),transparent 66%);animation-duration:30s}
-.bg-aura .ba2{width:920px;height:920px;left:4%;top:6%;background:radial-gradient(circle,var(--aura-b),transparent 66%);animation-duration:36s;animation-direction:alternate-reverse}
-.bg-aura .ba3{width:860px;height:860px;left:96%;top:44%;background:radial-gradient(circle,var(--aura-c),transparent 66%);animation-duration:42s}
+.bg-aura .ba1{width:1000px;height:1000px;left:50%;top:60%;background:radial-gradient(circle,var(--aura-a),transparent 64%);animation-duration:30s}
+.bg-aura .ba2{width:840px;height:840px;left:3%;top:3%;background:radial-gradient(circle,var(--aura-b),transparent 64%);animation-duration:36s;animation-direction:alternate-reverse}
+.bg-aura .ba3{width:780px;height:780px;left:97%;top:40%;background:radial-gradient(circle,var(--aura-c),transparent 64%);animation-duration:42s}
+/* 底部用页面底色把光收掉，留出干净的纯黑收尾 */
+.bg-aura::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 52%,var(--bg) 94%)}
 @keyframes auraFloat{
   from{transform:translate3d(-54%,-46%,0) scale(1)}
   to{transform:translate3d(-46%,-54%,0) scale(1.12)}
 }
-html[data-theme="light"] .bg-aura{opacity:.62}
+html[data-theme="light"] .bg-aura{opacity:.55}
 @media(max-width:560px){
-  .bg-aura .ba1{width:720px;height:720px}
-  .bg-aura .ba2{width:600px;height:600px}
-  .bg-aura .ba3{width:560px;height:560px}
+  .bg-aura .ba1{width:680px;height:680px}
+  .bg-aura .ba2{width:560px;height:560px}
+  .bg-aura .ba3{width:520px;height:520px}
 }
 @media(prefers-reduced-motion:reduce){.bg-aura i{animation:none}}
 a{color:var(--acc);text-decoration:none}
@@ -715,6 +717,8 @@ body.reorder-active .card.fold>.fold-h{cursor:grabbing}
   transition:opacity .25s,transform .25s;opacity:0;pointer-events:none;max-width:90vw}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .toast.err{border-color:var(--err)}
+.toast.action{pointer-events:auto;border-radius:14px;align-items:flex-start;white-space:normal;width:min(560px,calc(100vw - 28px));line-height:1.45}
+.toast.action .toast-jump{flex:none;margin-left:2px;padding:4px 9px;font-size:11px;border-radius:8px}
 
 /* ---------- 时间滚轮 ---------- */
 .tp-overlay{position:fixed;inset:0;z-index:140;background:rgba(4,6,12,.5);backdrop-filter:blur(4px);
@@ -1249,28 +1253,28 @@ html[data-palette="capsule"][data-theme="dark"]{
 }
 /* ========== 背景氛围色：四套主题 × 昼夜 ========== */
 :root{
-  --aura-a:rgba(88,180,132,.16);--aura-b:rgba(209,248,121,.05);--aura-c:rgba(40,110,150,.10);
+  --aura-a:rgba(88,180,132,.10);--aura-b:rgba(209,248,121,.028);--aura-c:rgba(40,110,150,.05);
 }
 html[data-theme="light"]{
-  --aura-a:rgba(87,135,72,.10);--aura-b:rgba(209,248,121,.16);--aura-c:rgba(70,130,150,.07);
+  --aura-a:rgba(87,135,72,.072);--aura-b:rgba(209,248,121,.105);--aura-c:rgba(70,130,150,.05);
 }
 html[data-palette="paper"]{
-  --aura-a:rgba(243,240,231,.055);--aura-b:rgba(243,240,231,.022);--aura-c:rgba(180,175,160,.03);
+  --aura-a:rgba(243,240,231,.032);--aura-b:rgba(243,240,231,.012);--aura-c:rgba(180,175,160,.018);
 }
 html[data-palette="paper"][data-theme="light"]{
-  --aura-a:rgba(35,35,31,.038);--aura-b:rgba(160,152,132,.045);--aura-c:rgba(35,35,31,.025);
+  --aura-a:rgba(35,35,31,.028);--aura-b:rgba(160,152,132,.03);--aura-c:rgba(35,35,31,.018);
 }
 html[data-palette="daynight"]{
-  --aura-a:rgba(143,125,255,.18);--aura-b:rgba(112,92,255,.10);--aura-c:rgba(255,160,90,.045);
+  --aura-a:rgba(143,125,255,.115);--aura-b:rgba(112,92,255,.055);--aura-c:rgba(255,160,90,.025);
 }
 html[data-palette="daynight"][data-theme="light"]{
-  --aura-a:rgba(179,116,15,.075);--aura-b:rgba(143,125,255,.055);--aura-c:rgba(226,172,110,.08);
+  --aura-a:rgba(179,116,15,.055);--aura-b:rgba(143,125,255,.04);--aura-c:rgba(226,172,110,.055);
 }
 html[data-palette="capsule"]{
-  --aura-a:rgba(48,72,150,.30);--aura-b:rgba(255,189,102,.06);--aura-c:rgba(120,90,200,.07);
+  --aura-a:rgba(48,72,150,.20);--aura-b:rgba(255,189,102,.035);--aura-c:rgba(120,90,200,.04);
 }
 html[data-palette="capsule"][data-theme="light"]{
-  --aura-a:rgba(169,99,26,.09);--aura-b:rgba(47,95,150,.05);--aura-c:rgba(210,160,100,.07);
+  --aura-a:rgba(169,99,26,.07);--aura-b:rgba(47,95,150,.035);--aura-c:rgba(210,160,100,.05);
 }
 
 
@@ -2770,15 +2774,18 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <div id="sCaptchaProviders" class="grp-pick"></div>
             <div class="hint">不选择表示使用设置中全部已启用 API；多选后按所选列表轮询，失败自动切换。</div>
           </div>
-          <div id="sImagePromptWrap" class="hidden">
-            <label for="sImageAction">识别后执行</label>
+          <div id="sAnswerActionWrap" class="hidden">
+            <label for="sImageAction">验证答案提交方式</label>
             <select id="sImageAction">
-              <option value="reply" selected>回复识别答案</option>
-              <option value="click">点击机器人给出的匹配选项</option>
+              <option value="reply" selected>发送答案（回复文字）</option>
+              <option value="click">选择答案（点击机器人按钮）</option>
             </select>
+            <div class="hint">数学题默认回复答案；如果 bot 把答案做成按钮（例如 6+1=? 下面有 8 / 10 / 1 / 7），选「选择答案」后会按识别结果点对应按钮。</div>
+          </div>
+          <div id="sImagePromptWrap" class="hidden">
             <label for="sImagePrompt">图片识别提示词</label>
             <textarea id="sImagePrompt" maxlength="2000" rows="5">你是一个高精度的验证码与图像识别助手。请仔细观察图片中的核心事物、场景、服装或物品，并根据机器人题目说明给出最匹配的名称。必须且只能输出答案本身，严禁输出任何多余字符、标点符号、解释、理由或思考过程！</textarea>
-            <div class="hint">识别结果会直接发送给机器人。图片识别仅调用所选 AI API，不使用本地 OCR。</div>
+            <div class="hint">识别结果会按上面的提交方式处理。图片识别仅调用所选 AI API，不使用本地 OCR。</div>
           </div>
           <div class="flex">
             <div><label for="sResultDelay">结果判断前延迟（秒）</label><input type="number" id="sResultDelay" value="0" min="0" max="120" step="0.1" required></div>
@@ -2837,7 +2844,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label for="pName">任务名称</label><input type="text" id="pName" maxlength="100" placeholder="如: 稳健杂货铺诗词签到">
           <label for="pTarget">目标群（从当前账号的监听群中选择）</label><select id="pTarget" required></select>
           <div class="hint">只列出当前账号已监听的群；要新增群请先去「群组」页添加并监听。</div>
-          <div class="hint"><b>诗句来源：内置诗库</b><br>直接复用「古诗填空」OCR 签到的同一份诗库，每次执行随机抽一联五言或七言，不用自己填诗。</div>
+          <div class="hint"><b>诗句来源：内置诗库</b><br>直接复用「古诗填空」OCR 签到的同一份诗库，每次执行随机抽一联七言（每句 7 字），不用自己填诗；五言每句只有 5 字，部分要求至少 6 字的群会拒收，所以不再使用。</div>
           <label for="pFinal">触发词（最后单独发送）</label><input type="text" id="pFinal" maxlength="100" value="就位" placeholder="如: 就位">
           <label class="check"><input type="checkbox" id="pBox" checked onchange="togglePoemBoxFields()"> 自动领取「回复我们消息」上的幸运盲盒</label>
           <div id="pBoxFields">
@@ -2847,6 +2854,15 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             </div>
             <label for="pBoxWait">签到成功后继续等盲盒（秒，0=立即检查一次）</label><input type="number" id="pBoxWait" value="12" min="0" max="120" step="1">
             <div class="hint">只点回复本任务三条消息的回调按钮；别人触发的盲盒、签到日历、URL 按钮都不会点。</div>
+          </div>
+          <label class="check"><input type="checkbox" id="pGuard" onchange="togglePoemGuardFields()"> 同时处理群验证（机器人回复我们的消息时自动点验证）</label>
+          <div id="pGuardFields" class="hidden">
+            <div class="flex">
+              <div><label for="pGuardBot">验证机器人</label><input type="text" id="pGuardBot" maxlength="40" value="@luckyhammer_bot" placeholder="@luckyhammer_bot"></div>
+              <div><label for="pGuardBtn">验证按钮关键词</label><input type="text" id="pGuardBtn" maxlength="100" value="验证" placeholder="如: 验证,点击验证"></div>
+            </div>
+            <label for="pGuardWait">签到后继续等群验证（秒，0=立即检查一次）</label><input type="number" id="pGuardWait" value="12" min="0" max="120" step="1">
+            <div class="hint">只点「回复本任务消息」且发送者是上面这个机器人的回调按钮；URL/网页按钮一律不点，避免钓鱼。已经开了独立的「防群验证」任务时，这里可以关掉。</div>
           </div>
           <label class="check"><input type="checkbox" id="pDelete"> 签到成功后自动删除刚发的两句诗词</label>
           <div class="hint">只删第一句和第二句，不删「就位」（通常由机器人自己删除）；失败或待确认不删。</div>
@@ -2875,20 +2891,47 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         </form></div></div>
       </div>
     </div>
-<div class="fold sub-fold" id="cfFold">
-      <h3 class="fold-h" onclick="foldToggle(this);loadCf()"><span class="lbl">CF 验证签到</span><span class="cnt" id="aCntCf">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+    <div class="fold sub-fold" id="guardFold">
+      <h3 class="fold-h" onclick="foldToggle(this);loadGuardGroups()"><span class="lbl">防群验证</span><span class="cnt" id="aCntGuard">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
-        <div class="hint">适用于点「签到」会弹出 Telegram 小程序、页面里嵌 Cloudflare Turnstile 的站（自动通过，或需要点一下勾，没有图片题）。流程：Telegram 取带签名的地址 → 本机 Chrome 打开 → 处理人机验证 → 点「立即签到」→ 回读结果。这一步只影响本账号这次签到，不动别的东西。</div>
+        <div class="hint">选一个群持续监听：当验证机器人回复「你自己发的消息」并带验证按钮时，自动点击，避免没点被永久禁言。发言触发的验证（包括古诗任务触发的）都会管；只认回调按钮，URL/网页按钮不点。</div>
+        <button class="btn addtask" type="button" onclick="openGuardForm()">＋ 添加防群验证</button>
+        <div id="aListGuard"></div>
+        <div class="empty" id="aEmptyGuard">暂无防群验证任务,点上面按钮添加</div>
+        <div class="autof" id="af-guard"><div class="autof-card"><div class="autof-head"><b id="gdFormTitle">新增 / 编辑防群验证</b><button class="ghost" type="button" onclick="closeGuardForm()">关闭</button></div><form onsubmit="saveAuto('guard');return false">
+          <label for="gdName">任务名称</label><input type="text" id="gdName" maxlength="100" placeholder="如: 杂货铺防禁言">
+          <label for="gdGroup">监听群（从当前账号的监听群中选择）</label><select id="gdGroup" required></select>
+          <div class="hint">一个任务只监听一个群；多个群请建多条任务。群消息里只有该机器人回复你自己的消息才会点。</div>
+          <div class="flex">
+            <div><label for="gdTarget">验证机器人</label><input type="text" id="gdTarget" maxlength="40" value="@luckyhammer_bot" placeholder="@luckyhammer_bot" required></div>
+            <div><label for="gdBtn">验证按钮关键词</label><input type="text" id="gdBtn" maxlength="100" value="验证" placeholder="如: 验证,点击验证" required></div>
+          </div>
+          <label for="gdEmoji">按钮表情（可选，填了会优先匹配带该表情的按钮）</label><input type="text" id="gdEmoji" maxlength="20" placeholder="如: ✅">
+          <label class="check"><input type="checkbox" id="gdEnabled" checked> 启用监听</label>
+          <div class="hint">只有「机器人回复你自己的消息」才会点，别人发的验证、别人回复你的消息都不会碰，避免被钓鱼或误点别人的验证。点过一次的消息会去重，诗词签到里同时开了群验证也不会重复点。</div>
+          <div class="flex" style="margin-top:14px">
+            <button class="btn" type="submit">保存</button>
+            <button class="ghost" type="button" onclick="cancelGuardEdit()" id="gdCancel" style="display:none">取消编辑</button>
+          </div>
+        </form></div></div>
+      </div>
+    </div>
+<div class="fold sub-fold" id="cfFold">
+      <h3 class="fold-h" onclick="foldToggle(this);loadCf()"><span class="lbl">MiniApp 签到</span><span class="cnt" id="aCntCf">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <div class="fold-b">
+        <div class="hint">适用于点「签到」会弹出 Telegram 小程序的站：页面可能需要 Turnstile；站点支持 Telegram 自动登录且当前账号已绑定时（如假日飞行中心），打开后直接点签到。流程：Telegram 取带签名的地址 → 本机 Chrome 打开 →（可选）处理人机验证 → 点页面按钮 → 回读结果。这一步只影响本账号这次签到，不动别的东西。</div>
         <div class="hint" id="cfEnv">环境检测中…</div>
-        <button class="btn addtask" type="button" onclick="openCfForm()">＋ 添加 CF 签到</button>
+        <button class="btn addtask" type="button" onclick="openCfForm()">＋ 添加 MiniApp 签到</button>
         <div id="aListCf"></div>
-        <div class="empty" id="aEmptyCf">还没有 CF 签到目标，点上面按钮添加</div>
-        <div class="autof" id="af-cf"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑 CF 签到</b><button class="ghost" type="button" onclick="closeCfForm()">关闭</button></div><form onsubmit="saveCfTarget();return false">
+        <div class="empty" id="aEmptyCf">还没有 MiniApp 签到目标，点上面按钮添加</div>
+        <div class="autof" id="af-cf"><div class="autof-card"><div class="autof-head"><b>新增 / 编辑 MiniApp 签到</b><button class="ghost" type="button" onclick="closeCfForm()">关闭</button></div><form onsubmit="saveCfTarget();return false">
           <label for="cfName">名称</label><input type="text" id="cfName" maxlength="60" placeholder="如: Levilde Luminia">
           <label for="cfBot">目标机器人</label><input type="text" id="cfBot" maxlength="40" placeholder="@Levildebot" required>
           <label for="cfStart">1 · 开始命令（发给机器人的那条）</label><input type="text" id="cfStart" maxlength="60" placeholder="例如 /start">
           <label for="cfPanel">2 · 面板确认关键词（收到这些字才算真拿到面板，逗号分隔）</label><input type="text" id="cfPanel" maxlength="120" placeholder="例如 用户面板,积分余额">
-          <label for="cfBtn">3 · 签到按钮关键词（面板里点哪个按钮开小程序）</label><input type="text" id="cfBtn" maxlength="40" placeholder="例如 签到" required>
+          <label for="cfBtn">3 · 第一个签到按钮关键词（面板里点哪个按钮开小程序）</label><input type="text" id="cfBtn" maxlength="40" placeholder="例如 签到" required>
+          <label for="cfBtnChain">4 · 面板按钮链（可选，可只填第二个，用 &gt; 分隔）</label><input type="text" id="cfBtnChain" maxlength="200" placeholder="例如 签到 &gt; 开始验证">
+          <div class="hint">点完第一个按钮后，bot 又回一条新面板、要点新按钮才进小程序时填这里。可只填第二个按钮（会自动接在第 3 项后面），也可写完整链「签到 &gt; 开始验证」；同一按钮多种叫法用 | 分隔。留空只点第一个按钮。</div>
           <label for="cfSuccess">成功关键词（逗号分隔）</label><input type="text" id="cfSuccess" maxlength="200" placeholder="例如 签到成功,今日已签到">
           <div class="flex">
             <div><label>每天执行窗口(开始)</label><input type="text" id="cfRunAt" value="08:30" readonly onclick="openTimePicker('cfRunAt')"></div>
@@ -2897,11 +2940,11 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <label>流程步骤（从上到下依次执行，长按左侧手柄拖动排序）</label>
           <div id="cfSteps" class="cf-steps"></div>
           <div class="flex" style="gap:8px;margin-top:8px"><button class="ghost" type="button" onclick="cfStepAddMenu()">＋ 添加步骤</button></div>
-          <div class="hint" id="cfStepHint">等人机验证=等 Turnstile 过；点击按钮=点页面上的那个按钮；等签到结果=盯成功关键词。月饼这类验证完自己签到的站，把「点击按钮」删掉即可。</div>
+          <div class="hint" id="cfStepHint">等人机验证=等 Turnstile 过；点击按钮=点页面上的那个按钮；等签到结果=盯页面上的成功关键词；回机器人=等验证接口返回 t.me 链接后，用当前账号给机器人发 /start 并等回执。不需要验证的站，把「等人机验证」删掉即可；月饼这类验证完自己签到的站，把「点击按钮」删掉即可。</div>
           <label class="check"><input type="checkbox" id="cfAuto"> 每天在窗口内自动签到</label>
           <div class="hint">窗口内随机一个时刻执行，同一天固定、重启不漂移；当天成功后不再重复，失败最多再试 1 次。结束要晚于开始，不支持跨天。</div>
-          <div class="hint">只对「签到按钮是打开小程序的 webview 按钮」有效；纯回调按钮的站用上面的「BOT 签到」。验证 token 一次性，失败请重跑一次，不要连点。</div>
-          <div class="flex" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="closeCfForm()">取消</button><button class="ghost" type="button" onclick="fillCfPreset(0)">Levilde</button><button class="ghost" type="button" onclick="fillCfPreset(1)">乐队</button><button class="ghost" type="button" onclick="fillCfPreset(2)">月饼</button></div>
+          <div class="hint">支持直接带小程序地址的 webview 按钮，也支持「先点回调按钮、bot 再回一条新面板」的链式流程；纯文字回复或点了直接签到型的站仍用上面的「BOT 签到」。验证 token 一次性，失败请重跑一次，不要连点。</div>
+          <div class="flex" style="margin-top:14px"><button class="btn" type="submit">保存</button><button class="ghost" type="button" onclick="closeCfForm()">取消</button><button class="ghost" type="button" onclick="fillCfPreset(0)">Levilde</button><button class="ghost" type="button" onclick="fillCfPreset(1)">乐队</button><button class="ghost" type="button" onclick="fillCfPreset(2)">月饼</button><button class="ghost" type="button" onclick="fillCfPreset(3)">常温西瓜</button><button class="ghost" type="button" onclick="fillCfPreset(4)">假日飞行</button></div>
         </form></div></div>
         <div id="cfRunBox" class="hidden" style="margin-top:12px">
           <div class="hint" id="cfRunHead" style="margin:0 0 6px"></div>
@@ -3088,6 +3131,22 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <div style="flex:1"><label for="eInterval">间隔上限（天）</label><input type="number" id="eInterval" min="0.1" max="60" step="0.1" value="3"></div>
               <div style="flex:1"><label for="eCap">拉流上限（MB）</label><input type="number" id="eCap" min="20" max="1024" value="400"></div>
             </div>
+            <div class="hint">拉流上限是这个任务自己的，20~1024MB；周期任务换片时每部各自计算，不会叠加成一次。</div>
+            <label for="eDurMode">观看时长</label>
+            <select id="eDurMode" onchange="eDurModeSync()">
+              <option value="bytes">按拉流上限换算（拉多少 MB 就看多久）</option>
+              <option value="range">固定时间范围内随机结束</option>
+              <option value="quota">观看时长任务（按周期累计，如 21 天 20 分钟）</option>
+            </select>
+            <div class="flex" id="eDurRange" style="display:none;margin-top:10px">
+              <div style="flex:1"><label for="eDurMin">最短（分钟）</label><input type="number" id="eDurMin" min="1" max="120" value="3"></div>
+              <div style="flex:1"><label for="eDurMax">最长（分钟）</label><input type="number" id="eDurMax" min="1" max="120" value="5"></div>
+            </div>
+            <div class="flex" id="eDurQuota" style="display:none;margin-top:10px">
+              <div style="flex:1"><label for="eQuotaDays">周期（天）</label><input type="number" id="eQuotaDays" min="1" max="90" value="14"></div>
+              <div style="flex:1"><label for="eQuotaMin">周期内目标（分钟）</label><input type="number" id="eQuotaMin" min="1" max="600" value="20"></div>
+            </div>
+            <div class="hint" id="eDurHint">只影响这个任务；单次观看不会超过当前片片长，片不够长会换下一部接着看。</div>
             <div class="hint">实际观看时间在「上限的一半 ~ 上限」之间随机挑一天、随机挑时刻（比如上限填 20 天，就是 10~20 天内某天某个时间）。成功看完一次后会重新抽下一次，不会固定成每 14 天准点看一次。</div>
             <div class="hint">服务重启 / 面板升级后，已到期的账号会自动延后 5~10 分钟再跑，等网络和上游鉴权稳定下来。</div>
             <label for="eNotify">通知</label><select id="eNotify"><option value="all">成功和失败都通知</option><option value="fail">仅失败通知</option><option value="off">不通知</option></select>
@@ -3124,8 +3183,8 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       <div class="flex">
         <div style="flex:1"><label for="kaConc">并发</label><input type="number" id="kaConc" min="1" max="3" value="1"></div>
         <div style="flex:1"><label for="kaRetry">失败重试（小时）</label><input type="number" id="kaRetry" min="0.5" max="48" step="0.5" value="4"></div>
-        <div style="flex:1"><label for="kaCapCfg">默认拉流上限（MB）</label><input type="number" id="kaCapCfg" min="20" max="1024" value="400"></div>
       </div>
+      <div class="hint">拉流上限和观看时长都在每个任务自己身上设置，这里只管同时跑几个、失败多久重试。</div>
       <div class="flex" style="gap:8px;margin-top:10px;flex-wrap:wrap">
         <button class="btn" type="button" onclick="saveKaSettings()">保存设置</button>
         <button class="ghost" type="button" onclick="loadKaHistory()">刷新历史</button>
@@ -3192,6 +3251,11 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <button class="ghost" type="button" onclick="fillStep('repeat')">＋ 重复做几次</button>
             <button class="ghost" type="button" onclick="fillStep('while')">＋ 一直做到条件满足</button>
             <button class="ghost" type="button" onclick="fillStep('ai_generate')">＋ 让 AI 写一段</button>
+            <button class="ghost" type="button" onclick="fillStep('miniapp_open')">＋ 打开小程序</button>
+            <button class="ghost" type="button" onclick="fillStep('wait_cf')">＋ 等人机验证</button>
+            <button class="ghost" type="button" onclick="fillStep('browser_click')">＋ 点网页按钮</button>
+            <button class="ghost" type="button" onclick="fillStep('browser_wait_result')">＋ 等网页签到结果</button>
+            <button class="ghost" type="button" onclick="fillStep('follow_return_url')">＋ 回机器人</button>
           </div>
           <details class="hint" style="margin-top:10px"><summary>不知道怎么填“变量”？点开看常用写法</summary>
             <div style="margin-top:8px;line-height:1.8">
@@ -3205,10 +3269,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             </div>
           </details>
           <label for="stepTemplate">流程模板（可以直接套一个再改）</label>
-          <div class="custom-template-row"><select id="stepTemplate"><option value="basic">新手：发 /start → 等 2 秒 → 点签到 → 等结果</option><option value="registration">注册链接：监听群 → 点注册 → 填账号</option><option value="scheduled">定时：到点发 /start → 点签到</option></select><button class="ghost" type="button" onclick="applyStepTemplate()">替换为模板</button></div>
+          <div class="custom-template-row"><select id="stepTemplate"><option value="basic">新手：发 /start → 等 2 秒 → 点签到 → 等结果</option><option value="registration">注册链接：监听群 → 点注册 → 填账号</option><option value="scheduled">定时：到点发 /start → 点签到</option><option value="miniapp">小程序：打开 Mini App → 等人机验证 → 点签到 → 等结果</option></select><button class="ghost" type="button" onclick="applyStepTemplate()">替换为模板</button></div>
           <details id="stepAdvanced" style="margin-top:12px"><summary>高级：严格格式原始 JSON（一般不用点）</summary>
             <textarea id="cSteps" rows="7" oninput="readStepJSON()" placeholder="[]"></textarea>
-            <div class="hint">仅接受 send、wait、click、wait_reply、extract、captcha、set、if、repeat、while、ai_generate 格式；字段类型和名称必须完全符合步骤卡片。</div>
+            <div class="hint">仅接受 send、wait、click、wait_reply、extract、captcha、set、if、repeat、while、ai_generate、miniapp_open、wait_cf、browser_click、browser_wait_result、follow_return_url 格式；字段类型和名称必须完全符合步骤卡片。</div>
           </details>
           <div class="flex">
             <div><label>整条失败重试(1-5)</label><input type="number" id="cRetry" value="1" min="1" max="5"></div>
@@ -3683,7 +3747,11 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <div class="card fold" id="cfEnvCard">
       <h3 class="fold-h" onclick="foldToggle(this);loadCfEnv()"><span class="lbl"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="M8 10h8M8 14h5"/></svg>CF验证环境</span><span class="cnt" id="cfEnvBadge" style="display:inline-flex">—</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
-        <div class="hint">只有「签到任务 → CF 验证签到」会用到它，不装不影响面板其他功能。浏览器按需启动，点一次签到才起一个进程，跑完就退出，空闲不占内存。</div>
+        <div class="pxy-now" style="margin-bottom:8px"><span>CF 签到出口</span><b id="cfProxyNow">读取中…</b></div>
+        <label for="cfProxyNode" style="font-size:11px;color:var(--dim)">选择这次 CF 签到用的出口节点</label>
+        <select id="cfProxyNode" style="width:100%;margin-top:6px" onchange="saveCfProxy(this.value)"></select>
+        <div class="hint" style="margin-top:6px">只作用于 CF 签到启动的 Chrome：Telegram 取地址、其他签到和自动化仍按「出口 IP 设置」的当前出口。签到结束浏览器关闭，不会改动全局出口。</div>
+        <div class="hint">只有「签到任务 → MiniApp 签到」会用到它，不装不影响面板其他功能。浏览器按需启动，点一次签到才起一个进程，跑完就退出，空闲不占内存。</div>
         <div id="cfEnvList" class="pxy-list"><div class="dev-empty">展开后自动检测…</div></div>
         <div id="cfEnvRes" class="pxy-list" style="margin-top:10px"></div>
         <div class="hint hidden" id="cfEnvProblem" style="border-left:2px solid var(--acc,#e6a45f);padding-left:8px;margin-top:10px"></div>
@@ -5079,13 +5147,14 @@ function toast(msg,err){
   try{if(msg==='未登录面板'){const g=document.querySelector('#loginGate');if(g&&!g.classList.contains('hidden'))return}}catch(e){}
   const t=$('#toast');if(!t)return;
   if(toastTimer){clearTimeout(toastTimer);toastTimer=null}
-  t.classList.remove('grid');t.innerHTML='';t.textContent=msg;t.classList.add('show');t.classList.toggle('err',!!err);toastTimer=setTimeout(()=>{t.classList.remove('show');toastTimer=null},2600)}
+  t.classList.remove('grid');t.classList.remove('action');t.style.pointerEvents='';t.innerHTML='';t.textContent=msg;t.classList.add('show');t.classList.toggle('err',!!err);toastTimer=setTimeout(()=>{t.classList.remove('show');toastTimer=null},2600)}
 // 结果格子：一格一项，ok/bad/skip/live，最多 48 格（6 行 × 8 列）
 function toastGrid(cfg){
   const t=$('#toast');if(!t||!cfg)return;
   const cells=(Array.isArray(cfg.cells)?cfg.cells:[]).filter(s=>s==='ok'||s==='bad'||s==='skip'||s==='live').slice(0,48);
   if(!cells.length)return toast(cfg.title||cfg.sub||'',cfg.err);
   if(toastTimer){clearTimeout(toastTimer);toastTimer=null}
+  t.classList.remove('action');t.style.pointerEvents='';
   const ok=cells.filter(s=>s==='ok').length,bad=cells.filter(s=>s==='bad').length,skip=cells.filter(s=>s==='skip').length;
   const cols=cells.length<=4?cells.length:Math.min(8,Math.ceil(Math.sqrt(cells.length)));
   const sub=cfg.sub!==undefined?String(cfg.sub):[bad&&bad+' 失败',skip&&skip+' 跳过'].filter(Boolean).join(' · ');
@@ -6084,8 +6153,8 @@ function autoWindow(a){
   return (shared?'跟随统一 ':a.signin_independent?'独立任务窗口 ':'单任务窗口 ')+windows.map(item=>String(item[0]??'--')+'–'+String(item[1]??'--')).join(' + ');
 }
 function autoUnconfirmed(a){return a.status==='unconfirmed'||a.last_result?.status==='unconfirmed'||a.last_result?.detail?.status==='unconfirmed'}
-const AUTO_KIND_CN={signin:'签到',signin_poem:'诗词签到',keepalive:'群发言保号',scheduled_register:'定时注册',link_register:'链接注册',code_register:'验证码注册',custom:'自定义任务'};
-const AUTO_DETAIL_FIELDS=[['group','群',''],['bot','机器人',''],['command','命令',''],['button','按钮',''],['button_source','按钮来源',''],['clicks','点击次数',' 次'],['captcha','验证题答案',''],['captcha_prompt','验证题面',''],['recognition_mode','识别方式',''],['image_action','图片动作',''],['image_button','图片按钮',''],['command_delay','命令后间隔',' 秒'],['button_delay','按钮后间隔',' 秒'],['result_delay','判结果前延迟',' 秒'],['result_timeout','等回复上限',' 秒'],['refresh_buttons','刷新按钮',''],['points','积分',''],['box','盲盒',''],['box_button','盲盒按钮',''],['box_reply','盲盒回复',''],['first','上句',''],['second','下句',''],['final','触发词',''],['poem_source','诗库来源',''],['poem_box_wait','盲盒等待',' 秒'],['sent_messages','已发消息',''],['deleted_messages','已删消息',''],['delete_errors','删除失败',''],['stream_path','命中路径',''],['error','错误',''],['reason','原因','']];
+const AUTO_KIND_CN={signin:'签到',signin_poem:'诗词签到',signin_guard:'防群验证',keepalive:'群发言保号',scheduled_register:'定时注册',link_register:'链接注册',code_register:'验证码注册',custom:'自定义任务'};
+const AUTO_DETAIL_FIELDS=[['group','群',''],['bot','机器人',''],['command','命令',''],['button','按钮',''],['button_source','按钮来源',''],['clicks','点击次数',' 次'],['captcha','验证题答案',''],['captcha_prompt','验证题面',''],['recognition_mode','识别方式',''],['image_action','答案提交',''],['image_button','选项按钮',''],['command_delay','命令后间隔',' 秒'],['button_delay','按钮后间隔',' 秒'],['result_delay','判结果前延迟',' 秒'],['result_timeout','等回复上限',' 秒'],['refresh_buttons','刷新按钮',''],['points','积分',''],['box','盲盒',''],['box_button','盲盒按钮',''],['box_reply','盲盒回复',''],['first','上句',''],['second','下句',''],['final','触发词',''],['poem_source','诗库来源',''],['poem_box_wait','盲盒等待',' 秒'],['sent_messages','已发消息',''],['deleted_messages','已删消息',''],['delete_errors','删除失败',''],['stream_path','命中路径',''],['error','错误',''],['reason','原因','']];
 function autoDetailHuman(d){
   if(d===undefined||d===null||d==='')return '';
   if(typeof d!=='object')return '详情：'+String(d);
@@ -6221,9 +6290,9 @@ async function applyBatch(){
   finally{if(isCurrentAccount(p.c)){batchBusy=false;$('#batchPreviewBtn').disabled=false;$('#batchApplyBtn').disabled=true}}
 }
 
-const AUTO_TYPE={signin:'签到',signin_poem:'诗词签到',scheduled_register:'定时抢注',grabcodes:'抢注',redpacket:'抢红包',custom:'自定义',keepalive:'群聊',link_register:'群链接抢注',button_register:'群按钮开注',code_register:'群兑换码抢注',cc_register:'CC抢注'};
+const AUTO_TYPE={signin:'签到',signin_poem:'诗词签到',signin_guard:'防群验证',scheduled_register:'定时抢注',grabcodes:'抢注',redpacket:'抢红包',custom:'自定义',keepalive:'群聊',link_register:'群链接抢注',button_register:'群按钮开注',code_register:'群兑换码抢注',cc_register:'CC抢注'};
 const ACTIONS={signin:'reply',grabcodes:'reply',redpacket:'reply'};
-const AUTO_MAP={signin:['Sign','签到'],signin_poem:['Poem','诗词'],scheduled_register:['Timed','定时抢注'],grabcodes:['Grab','抢注'],redpacket:['Pack','抢红包'],custom:['Custom','自定义'],keepalive:['Keep','保号'],link_register:['Link','链接'],button_register:['ButtonReg','按钮开注'],code_register:['CodeReg','兑换码'],cc_register:['CC','CC抢注']};
+const AUTO_MAP={signin:['Sign','签到'],signin_poem:['Poem','诗词'],signin_guard:['Guard','防群验证'],scheduled_register:['Timed','定时抢注'],grabcodes:['Grab','抢注'],redpacket:['Pack','抢红包'],custom:['Custom','自定义'],keepalive:['Keep','保号'],link_register:['Link','链接'],button_register:['ButtonReg','按钮开注'],code_register:['CodeReg','兑换码'],cc_register:['CC','CC抢注']};
 function readUiPref(key,fallback){try{const v=localStorage.getItem(key);return v||fallback}catch(e){return fallback}}
 function writeUiPref(key,value){try{localStorage.setItem(key,value)}catch(e){}}
 function applyAutoView(view=readUiPref('tgp_auto_view','all')){
@@ -6330,7 +6399,7 @@ async function delWebSignin(id){
   try{await api('/api/web-signins/'+id,{method:'DELETE'});toast('已删除');await loadWebSignins()}
   catch(e){toast(e.message||'删除失败',1)}
 }
-// ---------- CF 验证签到（小程序 + Turnstile） ----------
+// ---------- MiniApp 签到（小程序 + 可选 Turnstile） ----------
 var cfData={targets:[],last:{},env:{},presets:[]},cfBusy=false,cfEditingId=null;
 async function loadCf(){
   try{cfData=await api('/api/cf')}catch(e){renderCf();return}
@@ -6347,6 +6416,9 @@ function cfEnvText(env){
 }
 function renderCf(){
   const box=$('#aListCf');if(!box)return;
+  // 运行状态刷新会重建卡片；保留已展开的详情和当前阅读位置，避免步骤区跳回顶部/底部。
+  const openDetails=[...box.querySelectorAll('[data-cf-detail]:not(.hidden)')].map(d=>d.dataset.cfDetail);
+  const pageY=window.scrollY;
   const list=cfData.targets||[];
   $('#aCntCf').textContent=list.length;
   const empty=$('#aEmptyCf');if(empty)empty.style.display=list.length?'none':'block';
@@ -6365,7 +6437,7 @@ function renderCf(){
     return `<div class="card auto-card">
       <div class="auto-top">
         <div class="grow" style="cursor:pointer" onclick="cfToggleDetail('${esc(t.id)}')"><div class="auto-title">${esc(t.name||t.bot)}</div>
-          <div class="s" style="font-size:10px">${esc(t.bot)} · ${t.auto?('自动 '+esc(t.run_at||'08:30')+'–'+esc(t.run_end||'09:00')):'手动'} · 按钮「${esc(t.btn_kw)}」→「${esc(t.confirm)}」</div>
+          <div class="s" style="font-size:10px">${esc(t.bot)} · ${t.auto?('自动 '+esc(t.run_at||'08:30')+'–'+esc(t.run_end||'09:00')):'手动'} · 按钮「${esc(t.btn_chain||t.btn_kw)}」${t.confirm?('→「'+esc(t.confirm)+'」'):''}</div>
           <div class="s" style="font-size:10px">${when} ${state}${detail?(' · '+esc(detail)):''}</div>
         </div>
         <button type="button" class="cf-exp" data-cf-action="detail" data-cf-id="${esc(t.id)}" aria-expanded="false" aria-label="展开最近一次详情"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -6379,6 +6451,14 @@ function renderCf(){
       <div class="cf-detail hidden" data-cf-detail="${esc(t.id)}">${cfDetailHtml(l)}</div>
     </div>`;
   }).join('');
+  for(const id of openDetails){
+    const detail=box.querySelector('[data-cf-detail="'+String(id).replace(/"/g,'')+'"]');
+    if(detail)detail.classList.remove('hidden');
+  }
+  document.querySelectorAll('[data-cf-action=detail]').forEach(b=>{
+    const open=openDetails.includes(b.dataset.cfId);b.setAttribute('aria-expanded',open?'true':'false');b.classList.toggle('open',open);
+  });
+  if(pageY)window.scrollTo(0,pageY);
   box.onclick=e=>{
     const title=e.target.closest('.auto-title');
     if(title){const card=title.closest('.auto-card');const d=card&&card.querySelector('[data-cf-detail]');
@@ -6434,6 +6514,7 @@ function openCfForm(id){
   $('#cfName').value=t?t.name:'';
   $('#cfBot').value=t?t.bot:'';
   $('#cfBtn').value=t?(t.btn_kw||''):'';
+  $('#cfBtnChain').value=t?(t.btn_chain||''):'';
   $('#cfPanel').value=t?(t.panel_kw||''):'';
   $('#cfStart').value=t?(t.start_cmd||''):'';
   $('#cfSuccess').value=t?(t.success_kw||''):'';
@@ -6455,6 +6536,7 @@ function fillCfPreset(index){
   $('#cfName').value=t.name||'';
   $('#cfBot').value=t.bot||'';
   $('#cfBtn').value=t.btn_kw||'';
+  $('#cfBtnChain').value=t.btn_chain||'';
   $('#cfPanel').value=t.panel_kw||'';
   $('#cfStart').value=t.start_cmd||'';
   $('#cfSuccess').value=t.success_kw||'';
@@ -6466,7 +6548,7 @@ function fillCfPreset(index){
 }
 // ---------- CF 签到流程步骤（长按手柄拖动排序，手感和自动化卡片一致） ----------
 var cfStepData=[];
-var CF_STEP_NAMES={wait_cf:'等人机验证',click:'点击按钮',wait_result:'等签到结果'};
+var CF_STEP_NAMES={wait_cf:'等人机验证',click:'点击按钮',wait_result:'等签到结果',follow_return_url:'回机器人'};
 function cfStepsOf(t){
   t=t||{};
   const list=Array.isArray(t.steps)?t.steps:[];
@@ -6475,7 +6557,7 @@ function cfStepsOf(t){
     if(!s||typeof s!=='object')continue;
     const type=String(s.type||'');
     if(type==='click'){const text=String(s.text||'').trim();if(text)out.push({type:'click',text})}
-    else if(type==='wait_cf'||type==='wait_result')out.push({type:type,text:''});
+    else if(type==='wait_cf'||type==='wait_result'||type==='follow_return_url')out.push({type:type,text:''});
   }
   if(out.length)return out;
   const flow=String(t.flow||'').trim();
@@ -6486,7 +6568,8 @@ function cfStepsOf(t){
       const head=(cut<0?seg:seg.slice(0,cut)).trim();
       const arg=cut<0?'':seg.slice(cut+1).trim();
       const map={wait_cf:'wait_cf',wait:'wait_cf',cf:'wait_cf',verify:'wait_cf','等人机验证':'wait_cf','验证':'wait_cf',
-                 click:'click','点':'click','点击':'click',wait_result:'wait_result',result:'wait_result','等签到结果':'wait_result','等结果':'wait_result'};
+                 click:'click','点':'click','点击':'click',wait_result:'wait_result',result:'wait_result','等签到结果':'wait_result','等结果':'wait_result',
+                 follow_return_url:'follow_return_url','follow_return':'follow_return_url',return_url:'follow_return_url','回机器人':'follow_return_url','返回机器人':'follow_return_url'};
       const type=map[head];
       if(type==='click'){const text=arg||String(t.confirm||'');if(text)out.push({type:'click',text:text})}
       else if(type)out.push({type:type,text:''});
@@ -6512,7 +6595,7 @@ function renderCfSteps(){
     const head=document.createElement('div');head.className='cf-step-head';
     const no=document.createElement('b');no.className='cf-step-no';no.textContent=String(i+1);
     const sel=document.createElement('select');
-    ['wait_cf','click','wait_result'].forEach(key=>{
+    ['wait_cf','click','wait_result','follow_return_url'].forEach(key=>{
       const op=document.createElement('option');op.value=key;op.textContent=CF_STEP_NAMES[key];if(key===step.type)op.selected=true;sel.appendChild(op);
     });
     sel.addEventListener('change',()=>{step.type=sel.value;renderCfSteps()});
@@ -6536,7 +6619,7 @@ function cfStepAddMenu(){
   if(old){old.remove();return}
   if(cfStepData.length>=8){toast('最多 8 个步骤',1);return}
   const menu=document.createElement('div');menu.id='cfAddMenu';menu.className='cf-addmenu';
-  [['wait_cf','等人机验证'],['click','点击按钮'],['wait_result','等签到结果']].forEach(([type,label])=>{
+  [['wait_cf','等人机验证'],['click','点击按钮'],['wait_result','等签到结果'],['follow_return_url','回机器人']].forEach(([type,label])=>{
     const b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=label;
     b.addEventListener('click',()=>{cfStepData.push({type:type,text:''});menu.remove();renderCfSteps()});
     menu.appendChild(b);
@@ -6591,8 +6674,10 @@ async function saveCfTarget(){
     start_cmd:$('#cfStart').value.trim()||'/start',
     panel_kw:$('#cfPanel').value.trim(),
     btn_kw:$('#cfBtn').value.trim(),
+    btn_chain:$('#cfBtnChain').value.trim(),
     success_kw:$('#cfSuccess').value.trim(),
     steps:cfStepData,
+    auto_sign:!cfStepData.some(s=>s.type==='click'),
     run_at:$('#cfRunAt').value.trim()||'08:30',
     run_end:$('#cfRunEnd').value.trim()||'09:00',
     auto:$('#cfAuto').checked
@@ -6600,7 +6685,7 @@ async function saveCfTarget(){
   const wasEditing=!!cfEditingId;
   if(!body.steps.length){toast('至少加一个步骤',1);return}
   if(body.steps.some(s=>s.type==='click'&&!String(s.text||'').trim())){toast('「点击按钮」这一步要填按钮文字',1);return}
-  if(!body.steps.some(s=>s.type==='wait_result')){toast('流程里缺「等签到结果」，加上才能判断成功',1);return}
+  if(!body.steps.some(s=>s.type==='wait_result'||s.type==='follow_return_url')){toast('流程里缺「等签到结果」或「回机器人」，加上才能判断成功',1);return}
   try{
     await api('/api/cf/targets',{method:'POST',body:JSON.stringify(body)});
     closeCfForm();toast(wasEditing?'已更新':'已添加');await loadCf();
@@ -6613,11 +6698,14 @@ async function delCfTarget(id){
 }
 function renderCfRun(d){
   const log=$('#cfRunLog');if(log){
+    const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<24;
+    const first=!log.textContent;
     const lines=(d.steps||[]).map(x=>`[${x.t}] ${x.msg}`);
     if(d.url)lines.push('小程序地址：'+(d.url.length>90?d.url.slice(0,90)+'…':d.url));
     if(d.text)lines.push('页面结果：'+d.text);
     log.textContent=lines.join('\n')||'（没有步骤输出）';
-    log.scrollTop=log.scrollHeight;
+    // 用户往上翻看步骤时不要每次轮询都把他拽回最下面；只有原本在底部才跟随。
+    if(first||atBottom)log.scrollTop=log.scrollHeight;
   }
   const shots=$('#cfRunShots');
   if(shots){
@@ -6684,21 +6772,60 @@ async function resumeCfRun(){
 // ---------- CF 验证环境（按需安装，带进度） ----------
 var cfEnvState={status:{},job:{}},cfEnvTimer=null;
 var CF_STAGE_NAMES={playwright:'Playwright 包',chromium:'Chrome 安装',xvfb:'Xvfb 虚拟屏'};
+var cfProxyData={};
+async function loadCfProxy(){
+  try{cfProxyData=await api('/api/cf/proxy')}catch(e){cfProxyData={};}
+  renderCfProxy();
+}
+function renderCfProxy(){
+  const sel=$('#cfProxyNode');if(!sel)return;
+  const d=cfProxyData||{},options=d.options||[];
+  sel.replaceChildren();
+  if(!options.length){
+    const opt=document.createElement('option');opt.textContent='没有可用节点，先到「出口IP设置」添加';opt.disabled=true;opt.selected=true;
+    sel.appendChild(opt);
+  }else{
+    options.forEach(item=>{
+      const opt=document.createElement('option');
+      opt.value=item.id;opt.textContent=item.name+(item.detail?(' · '+item.detail):'');
+      if(item.id===d.choice)opt.selected=true;
+      sel.appendChild(opt);
+    });
+    if(d.choice&&!options.some(item=>item.id===d.choice)){
+      const opt=document.createElement('option');opt.value=d.choice;opt.textContent='已失效的节点，请重新选择';opt.selected=true;
+      sel.appendChild(opt);
+    }
+  }
+  const now=$('#cfProxyNow');if(now)now.textContent=d.label||'—';
+}
+async function saveCfProxy(id){
+  try{
+    const d=await api('/api/cf/proxy',{method:'POST',body:JSON.stringify({id:id})});
+    cfProxyData=d;renderCfProxy();
+    toast(id==='account'?'CF 签到改回跟随当前出口':(id==='direct'?'CF 签到改走本机 IP':'CF 签到出口已切换'));
+  }catch(e){toast(e.message||'切换失败',1);loadCfProxy()}
+}
 async function loadCfEnv(){
+  loadCfProxy();
   try{cfEnvState=await api('/api/cf/env')}catch(e){cfEnvState={status:{},job:{}};toast('环境状态读取失败：'+(e.message||'接口异常'),1)}
   renderCfEnv();ensureCfEnvPolling();
 }
-function cfEnvItem(name,ready,detail){
-  return `<div class="pxy-row"><div class="grow"><div class="pxy-name">${esc(name)}</div><div class="s">${esc(detail||'')}</div></div><span class="tag ${ready?'ok':'off'}">${ready?'就绪':'未安装'}</span></div>`;
+function cfEnvItem(name,ready,detail,tag){
+  const label=tag||(ready?'就绪':'未安装');
+  return `<div class="pxy-row"><div class="grow"><div class="pxy-name">${esc(name)}</div><div class="s">${esc(detail||'')}</div></div><span class="tag ${ready?'ok':'off'}">${esc(label)}</span></div>`;
 }
 function renderCfEnv(){
   const st=cfEnvState.status||{},job=cfEnvState.job||{};
   const box=$('#cfEnvList');
   if(box){
+    const chromeSupported=st.chrome_supported!==false;
+    const chromeOk=!!st.chromium&&chromeSupported;
     const items=[
       cfEnvItem('Playwright（Python 包）',!!st.playwright,st.playwright_version?('版本 '+st.playwright_version):'未检测到'),
-      cfEnvItem('Chrome 浏览器',!!st.chromium,
-        st.chromium? (st.chromium_version||st.chromium) : '未检测到官方 Chrome，点「装 Chrome」'),
+      cfEnvItem('Chrome 浏览器',chromeOk,
+        chromeSupported?(st.chromium? (st.chromium_version||st.chromium) : '未检测到官方 Chrome，点「装 Chrome」')
+          :('当前 '+(st.arch||'未知')+' 架构不支持：MiniApp 签到只支持 amd64 / arm64'),
+        chromeSupported?'':'不支持'),
       cfEnvItem('Xvfb 虚拟屏',!!st.xvfb,'没有时自动用无头模式，验证通过率会低一些'),
       cfEnvItem('中文字体',st.fonts!==false,'缺了页面中文会显示成方块，不影响签到判定')
     ];
@@ -6752,6 +6879,7 @@ function renderCfEnv(){
     if(job&&job.running){badge.textContent='安装中 '+(job.percent?Math.round(job.percent)+'%':'…');badge.classList.add('live')}
     else if(st.ready&&st.xvfb){badge.textContent='就绪';badge.classList.add('ok')}
     else if(st.ready){badge.textContent='可运行';badge.classList.add('ok')}
+    else if(st.chrome_supported===false)badge.textContent='不支持';
     else badge.textContent='未安装';
   }
   const prog=$('#cfEnvProg');
@@ -6785,8 +6913,13 @@ function renderCfEnv(){
     if(lines.length)log.scrollTop=log.scrollHeight;
   }
   const btn=$('#cfEnvInstallAll');
-  if(btn)btn.disabled=!!(job&&job.running);
-  document.querySelectorAll('#cfEnvCard button.ghost').forEach(b=>{b.disabled=!!(job&&job.running)});
+  const unsupported=st.chrome_supported===false;
+  if(btn){btn.disabled=!!(job&&job.running)||unsupported;btn.title=unsupported?'当前架构不支持官方 Chrome':''}
+  document.querySelectorAll('#cfEnvCard button.ghost').forEach(b=>{
+    const chromeBtn=(b.getAttribute('onclick')||'').includes("'chromium'");
+    b.disabled=!!(job&&job.running)||(unsupported&&chromeBtn);
+    if(unsupported&&chromeBtn)b.title='当前架构不支持官方 Chrome';
+  });
 }
 function ensureCfEnvPolling(){
   const running=!!(cfEnvState.job&&cfEnvState.job.running);
@@ -6870,6 +7003,24 @@ function embyState(a){
   if(a.last_result==='fail'||a.last_result==='circuit_open')return ['warn','待重试'];
   return ['ok',a.next_run_at?`已启用 · 下次 ${embyFmt(a.next_run_at)}`:'已启用 · 待首次执行'];
 }
+function embyCapText(a){
+  const cap=Number(a.stream_cap_mb||a.cap_mb_effective||0)||400;
+  return cap+'MB';
+}
+function embyDurationText(a){
+  const q=a.quota||{},d=a.duration||{},mode=a.duration_mode||'bytes';
+  const watched=((q.watched_sec||0)/60);
+  const win=(q.days||d.quota_days||14);
+  if(mode==='quota'){
+    const target=Math.round((q.target_sec||0)/60)||d.quota_minutes||20;
+    return `观看任务：${win} 天 ${target} 分钟 · 已看 ${watched.toFixed(1)} 分钟${watched>=target?'（已达标）':'（还差 '+(target-watched).toFixed(1)+' 分钟）'}`;
+  }
+  if(mode==='range'){
+    const lo=Math.max(1,Math.round((d.min_sec||180)/60)),hi=Math.max(lo,Math.round((d.max_sec||300)/60));
+    return `每次观看 ${lo}~${hi} 分钟随机 · 近 ${win} 天累计 ${watched.toFixed(1)} 分钟`;
+  }
+  return `按拉流上限换算观看时长 · 近 ${win} 天累计 ${watched.toFixed(1)} 分钟`;
+}
 function renderEmbyAccounts(){
   const box=$('#embyKaList');if(!box)return;
   $('#embyKaCount').textContent=embyAccounts.length;
@@ -6880,7 +7031,8 @@ function renderEmbyAccounts(){
       <div class="auto-top">
         <div class="grow"><div class="auto-title" title="${esc(a.base_url)}">${esc(a.name)}</div>
           <div class="s" style="font-size:10px">${esc(a.base_url)} · ${esc(a.client||'')}/${esc(a.version||'')} · ${esc(a.device||'')} · ID ${esc(String(a.device_id||'').slice(0,8))}…</div>
-          <div class="s" style="font-size:10px">间隔上限 ${esc(String(a.interval_days))} 天（实际 ${esc(String(a.interval_days/2))}~${esc(String(a.interval_days))} 天随机） · 上限 ${esc(String(a.stream_cap_mb))}MB · ${a.clean_userdata?'清记录':'保留记录'}${a.mode==='probe'?' · 仅探测':''}</div>
+          <div class="s" style="font-size:10px">间隔上限 ${esc(String(a.interval_days))} 天（实际 ${esc(String(a.interval_days/2))}~${esc(String(a.interval_days))} 天随机） · 拉流 ${esc(embyCapText(a))} · ${a.clean_userdata?'清记录':'保留记录'}${a.mode==='probe'?' · 仅探测':''}</div>
+          <div class="s" style="font-size:10px">${esc(embyDurationText(a))}</div>
           <div class="s" style="font-size:10px">${a.enabled&&a.next_run_at?'下次观看 '+embyFmt(a.next_run_at)+'（'+embyRel(a.next_run_at)+'）':'未排期'}</div>
           ${a.last_detail?`<div class="s" style="font-size:10px">${esc(a.last_detail)}</div>`:''}
           <div class="s" style="font-size:10px;margin-top:2px">${a.last_run_at?('最近执行 '+embyFmt(a.last_run_at)):'尚未执行'}</div>
@@ -6923,7 +7075,14 @@ function openEmbyForm(id){
   $('#eDeviceId').value=a?(a.device_id||''):'';
   $('#eUa').value=a?(a.ua||''):'';
   $('#eInterval').value=a?a.interval_days:3;
-  $('#eCap').value=a?a.stream_cap_mb:400;
+  $('#eCap').value=a?Number(a.stream_cap_mb||400):400;
+  const dur=(a&&a.duration)||{};
+  $('#eDurMode').value=dur.mode||'bytes';
+  $('#eDurMin').value=Math.max(1,Math.round((dur.min_sec||180)/60));
+  $('#eDurMax').value=Math.max(1,Math.round((dur.max_sec||300)/60));
+  $('#eQuotaDays').value=dur.quota_days||14;
+  $('#eQuotaMin').value=dur.quota_minutes||20;
+  eDurModeSync();
   $('#eNotify').value=a?(a.notify_mode||'all'):'all';
   $('#eClean').checked=a?!!a.clean_userdata:true;
   $('#eEnabled').checked=a?!!a.enabled:true;
@@ -6931,6 +7090,17 @@ function openEmbyForm(id){
   $('#embyForm').classList.add('show');
 }
 function closeEmbyForm(){$('#embyForm').classList.remove('show');embyEditingId=null}
+function eDurModeSync(){
+  const m=$('#eDurMode')?$('#eDurMode').value:'bytes';
+  const range=$('#eDurRange'),quota=$('#eDurQuota'),hint=$('#eDurHint');
+  if(range)range.style.display=m==='range'?'flex':'none';
+  if(quota)quota.style.display=m==='quota'?'flex':'none';
+  if(hint)hint.textContent=m==='quota'
+    ?'只影响这个任务：每次看够剩余时长，当前片不够长就换下一部接着看，累计到周期目标为止；单次不超过片长，任务卡显示周期内已看多少分钟。'
+    :(m==='range'
+      ?'只影响这个任务：每次在最短~最长之间随机结束，不超过当前片片长。'
+      :'只影响这个任务：按拉流上限和码率换算能看多久，同样不超过片长。');
+}
 function applyEmbyTemplate(key){
   if(!key)return;
   const t=embyTemplates.find(x=>x.key===key);if(!t)return;
@@ -6954,6 +7124,11 @@ async function saveEmbyAccount(){
     template_key:$('#eTpl').value,
     interval_days:Number($('#eInterval').value)||3,
     stream_cap_mb:Number($('#eCap').value)||400,
+    duration_mode:$('#eDurMode').value,
+    dur_min_sec:Math.max(1,Number($('#eDurMin').value)||3)*60,
+    dur_max_sec:Math.max(1,Number($('#eDurMax').value)||5)*60,
+    quota_days:Math.max(1,Number($('#eQuotaDays').value)||14),
+    quota_minutes:Math.max(1,Number($('#eQuotaMin').value)||20),
     notify_mode:$('#eNotify').value,
     clean_userdata:$('#eClean').checked?1:0,
     enabled:$('#eEnabled').checked?1:0
@@ -7022,14 +7197,13 @@ async function refreshKaCenter(){
   $('#kaQueue').onclick=e=>{const b=e.target.closest('[data-ka-cancel]');if(b)cancelKaJob(Number(b.dataset.kaCancel))};
   if(document.activeElement!==$('#kaConc'))$('#kaConc').value=cfg.concurrency||1;
   if(document.activeElement!==$('#kaRetry'))$('#kaRetry').value=cfg.retry_hours||4;
-  if(document.activeElement!==$('#kaCapCfg'))$('#kaCapCfg').value=cfg.cap_mb||400;
 }
 async function cancelKaJob(id){
   try{await api('/api/emby/keepalive/cancel/'+id,{method:'POST'});toast('已取消');await refreshKaCenter()}
   catch(e){toast(e.message||'取消失败',1)}
 }
 async function saveKaSettings(){
-  const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4,cap_mb:Number($('#kaCapCfg').value)||400};
+  const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4};
   try{await api('/api/emby/keepalive/settings',{method:'PUT',body:JSON.stringify(body)});toast('设置已保存');await refreshKaCenter()}
   catch(e){toast(e.message||'保存失败',1)}
 }
@@ -7061,7 +7235,7 @@ function renderAutoList(type){
       </div>
 
       ${open?`<div class="auto-details"><div class="s">${autoDesc(a)}</div><div class="s">归属当前账号：${esc(label)}（${esc(c.id)}）</div><div class="s">有效窗口：${esc(autoWindow(a))}</div><div class="auto-result">${esc(autoLastResult(a))}</div>${autoLastRaw(a)?`<details class="auto-raw"><summary>原始详情（排错用）</summary><pre>${esc(autoLastRaw(a))}</pre></details>`:''}${autoReplayResults.has(a.id)?`<pre class="auto-result">${esc(autoReplayResults.get(a.id))}</pre>`:''}${assistantBlock(a)}</div>`:''}
-      <div class="auto-actions">${action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}${action('duplicate','复制')}${action('delete','删除')}</div>
+      <div class="auto-actions">${a.type==='signin_guard'?'':action('replay',autoReplayBusy.has(a.id)?'回放中…':'只读试运行',autoReplayBusy.has(a.id)?'disabled':'')}${['scheduled_register','link_register','code_register'].includes(a.type)?action('test',autoTestBusy.has(a.id)?'测试中…':'测试流程',autoTestBusy.has(a.id)?'disabled':''):''}${action('toggle',a.enabled?'停用':'启用')}${action('edit','编辑')}${action('duplicate','复制')}${action('delete','删除')}</div>
     </div>`;
   }).join('');
   for(const holder of box.querySelectorAll('[data-task-icon]')){const a=list.find(x=>x.id===Number(holder.dataset.taskIcon));if(a)holder.appendChild(makeTaskIcon(a.name,a.icon_url))}
@@ -7088,6 +7262,7 @@ function signinRecognitionMode(a){const mode=String(a?.signin_recognition_mode||
 function signinCaptchaSource(a){const raw=String(a?.signin_captcha_source||'').toLowerCase();const picked=raw.split(/[,，+\s]+/).filter(x=>x==='image'||x==='text');return picked.length?picked:['image']}
 function buttonModeLabel(mode){return ({script:'脚本按钮',ai:'AI 选按钮',fallback:'AI 兜底'}[mode]||'脚本按钮')}
 function autoDesc(a){
+  if(a.type==='signin_guard')return `监听群 ${esc(a.groups||'未选择')} · 验证机器人 ${esc(a.target||'@luckyhammer_bot')} · 按钮「${esc(a.btn_text||'验证')}」 · 只点回复你的回调按钮${a.last_at?' · 上次 '+esc(a.last_at):''}`;
   if(a.type==='cc_register')return `来源：${esc(a.groups||'全部监听群')} · 站点 ccemby.eu.org · 账号 ${esc(a.cc_username||'未填')} · ${a.link_credential_set?'密码已保存':'密码未保存'}${a.cc_last_code?' · 最近码 '+esc(a.cc_last_code):''}${a.last_at?' · 上次 '+esc(a.last_at):''}`;
   if(a.type==='code_register')return `群：${esc(a.groups)}；Bot：${esc(a.target)}；${buttonModeLabel(a.button_mode)}；${Number(a.link_mode)===0?'随机一条':'串行最多 '+esc(String(a.link_limit??4))+' 条'}；${a.link_credential_set?'账号信息已保存':'请填写账号信息'}${a.success_reply_enabled?'；成功后 '+esc(String(a.success_reply_delay??5))+' 秒回群发送 '+esc(a.success_reply_text):''}${a.ai_flock_enabled?'；AI 水群 '+esc(String(a.ai_flock_minutes??5))+' 分钟':''}`;
   if(a.type==='button_register')return `群：${esc(a.groups||'全部监听群')}；开注：${esc(a.announcement_kw)}；群按钮：${esc(a.announcement_button)}；${buttonModeLabel(a.button_mode)}；指令：${esc(a.command||'/start')}；${a.link_credential_set?'账号信息已保存':'请填写账号信息'}${a.success_reply_enabled?'；成功后 '+esc(String(a.success_reply_delay??5))+' 秒向原群发送 '+esc(a.success_reply_text):''}${a.ai_flock_enabled?'；AI 水群 '+esc(String(a.ai_flock_minutes??5))+' 分钟':''}`;
@@ -7130,6 +7305,7 @@ function editAutoItem(id){
   editAuto=a;editAutoAccount=accountContext();if(typeof assistantFormDraft!=='undefined')assistantFormDraft=null;
   const t=a.type;
   if(t==='signin_poem'){editPoemItem(id);return}
+  if(t==='signin_guard'){editGuardItem(id);return}
   if(t==='signin'){
     $('#sName').value=a.name;$('#sTarget').value=a.target;$('#sCmd').value=a.command;
     $('#sIconUrl').value=a.icon_url||'';renderSigninIconPreview();syncSigninWindow();
@@ -7257,16 +7433,24 @@ const STEP_HINTS={
   if:{t:'if',left:'{last.text}',op:'contains',right:'成功',then:[{t:'wait',ms:1000}],else:[]},
   repeat:{t:'repeat',times:2,steps:[{t:'wait',ms:1000}]},
   while:{t:'while',left:'{last.text}',op:'contains',right:'成功',max:20,steps:[{t:'wait',ms:1000}]},
-  ai_generate:{t:'ai_generate',prompt:'根据对方最新回复，写一句自然、简短的中文回复',save:'ai_text',max_tokens:512}
+  ai_generate:{t:'ai_generate',prompt:'根据对方最新回复，写一句自然、简短的中文回复',save:'ai_text',max_tokens:512},
+  miniapp_open:{t:'miniapp_open',bot:'@holivator_bot',start_cmd:'/start',panel_kw:'',btn_kw:'打开 Mini App',btn_chain:'',success_kw:'已签到,今日已签到,签到成功',timeout_ms:450000},
+  wait_cf:{t:'wait_cf'},
+  browser_click:{t:'browser_click',text:'签到'},
+  browser_wait_result:{t:'browser_wait_result'},
+  follow_return_url:{t:'follow_return_url'}
 };
 const STEP_FIELDS={
   send:['t','to','text','reply'],wait:['t','ms'],click:['t','to','text','emoji','index','any','ai','mode','fresh','timeout_ms'],
   wait_reply:['t','from','success','fail','regex','timeout_ms','save'],extract:['t','from','regex','group','save'],captcha:['t','from','length','send_to','template'],
   set:['t','name','value'],if:['t','left','op','right','then','else'],repeat:['t','times','steps'],
-  while:['t','left','op','right','max','steps'],ai_generate:['t','prompt','save','max_tokens']
+  while:['t','left','op','right','max','steps'],ai_generate:['t','prompt','save','max_tokens'],
+  miniapp_open:['t','bot','start_cmd','panel_kw','btn_kw','btn_chain','success_kw','timeout_ms'],
+  wait_cf:['t'],browser_click:['t','text'],browser_wait_result:['t'],follow_return_url:['t']
 };
 const STEP_NAMES={send:'发一句话',wait:'等一会儿',click:'点一下按钮',wait_reply:'等对方回复',extract:'从回复里取内容',captcha:'识别验证码/文本题',
-  set:'记住一个值',if:'如果…就…否则…',repeat:'重复做几次',while:'一直做到条件满足',ai_generate:'让 AI 写一段'};
+  set:'记住一个值',if:'如果…就…否则…',repeat:'重复做几次',while:'一直做到条件满足',ai_generate:'让 AI 写一段',
+  miniapp_open:'打开小程序',wait_cf:'等人机验证',browser_click:'点网页按钮',browser_wait_result:'等网页签到结果',follow_return_url:'回机器人',miniapp:'旧版小程序流程'};
 const STEP_DESCS={
   send:'给指定聊天发一句话。大多数签到任务第一步就是给机器人发 /start。',
   wait:'先等几秒，避免发得太快。',
@@ -7278,9 +7462,14 @@ const STEP_DESCS={
   if:'先判断一个条件，成立就做“条件成立时”的步骤，不成立就做“否则”的步骤。',
   repeat:'把里面的步骤原样重复做几次。',
   while:'只要条件一直成立，就反复做里面的步骤；最多做指定次数，防止死循环。',
-  ai_generate:'让 AI 根据你的提示写一段文字，存成变量，后面可以发出去。'
+  ai_generate:'让 AI 根据你的提示写一段文字，存成变量，后面可以发出去。',
+  miniapp_open:'给机器人发指令，点开 Mini App，拿到网页地址并打开浏览器。后面的「等人机验证 / 点网页按钮 / 等网页签到结果 / 回机器人」都接在它后面。',
+  wait_cf:'等页面上的 Turnstile 人机验证通过；没有验证的站不要加这一步，加了会白等。',
+  browser_click:'在已经打开的小程序网页里点一个按钮，按按钮文字找；例如签到。',
+  browser_wait_result:'等网页出现成功关键词，或者等到页面自动签到完成。',
+  follow_return_url:'验证接口返回 return_url 时，用当前 Telegram 账号给机器人发 /start 并等回执。'
 };
-const STEP_ADD_TYPES=Object.keys(STEP_NAMES);
+const STEP_ADD_TYPES=Object.keys(STEP_NAMES).filter(key=>key!=='miniapp');
 const CAPTCHA_SOURCES=[['image','图片验证（验证码图片 / 图片题）'],['text','文本验证（数学题 / 文字题）'],['both','图片和文本都要试'],['emoji','表情顺序验证（按顺序点表情）']];
 const CONDITION_OPS=[['contains','里面包含'],['equals','和它完全一样'],['not_contains','里面不包含'],['regex','符合正则规则（高级）'],['empty','是空的'],['truthy','不是空的']];
 
@@ -7319,6 +7508,12 @@ function stepSummary(s){
   if(s.t==='repeat')return '把里面的步骤重复 '+Number(s.times||0)+' 次';
   if(s.t==='while')return '只要 '+condSentence(s.left,s.op,s.right)+'，就反复做里面的步骤，最多 '+Number(s.max||0)+' 次';
   if(s.t==='ai_generate')return '让 AI 按提示写一段，存成变量 '+(s.save||'（还没命名）');
+  if(s.t==='miniapp_open')return '打开 '+(s.bot||'（还没填机器人）')+' 的小程序，准备跑后面的网页步骤';
+  if(s.t==='wait_cf')return '等页面上的人机验证通过';
+  if(s.t==='browser_click')return '在网页里点按钮“'+clipText(s.text||'（还没填）')+'”';
+  if(s.t==='browser_wait_result')return '等网页出现签到成功结果';
+  if(s.t==='follow_return_url')return '拿到 return_url 后回机器人发 /start 并等回执';
+  if(s.t==='miniapp')return '旧版：打开 '+(s.bot||'')+' 的小程序，流程 '+(s.flow||'');
   return '';
 }
 function fieldChips(parent,step,key){
@@ -7347,7 +7542,10 @@ const STEP_TEMPLATES={
     {...STEP_HINTS.send,to:'{trigger.bot}',text:'{credential.secret}'},
     {...STEP_HINTS.wait_reply,from:'{trigger.bot}',success:'成功',fail:'失败'}
   ],target:'{trigger.bot}'}),
-  scheduled:()=>({trigger:nextScheduleTrigger(),steps:[STEP_HINTS.send,STEP_HINTS.wait,{...STEP_HINTS.click,text:'签到'},STEP_HINTS.wait_reply]})
+  scheduled:()=>({trigger:nextScheduleTrigger(),steps:[STEP_HINTS.send,STEP_HINTS.wait,{...STEP_HINTS.click,text:'签到'},STEP_HINTS.wait_reply]}),
+  miniapp:()=>({trigger:{mode:'manual'},target:'@holivator_bot',steps:[
+    {...STEP_HINTS.miniapp_open,bot:'target'},STEP_HINTS.wait_cf,
+    STEP_HINTS.browser_click,STEP_HINTS.browser_wait_result]})
 };
 function triggerIssue(trigger){
   if(!trigger||typeof trigger!=='object'||Array.isArray(trigger))return '触发条件必须是 JSON 对象';
@@ -7420,7 +7618,7 @@ function stepsUseCredential(list,target=''){
 function stepsUseDefaultTarget(list){
   return list.some(step=>{
     if(!step||typeof step!=='object')return false;
-    if(['to','from','send_to'].some(key=>step[key]==='target'))return true;
+    if(['to','from','send_to'].some(key=>step[key]==='target')||(['miniapp','miniapp_open'].includes(step.t)&&step.bot==='target'))return true;
     return ['then','else','steps'].some(key=>Array.isArray(step[key])&&stepsUseDefaultTarget(step[key]));
   });
 }
@@ -7448,21 +7646,27 @@ function stepIssue(list,requireOne=false){
   const walk=(items,depth,path)=>{
     if(!Array.isArray(items))return path+'必须是数组';
     if(depth>4)return '条件/循环嵌套不能超过 4 层';
+    let browserOpen=false;
     for(let i=0;i<items.length;i++){
       total++;if(total>120)return '步骤总数不能超过 120 个';
       const s=items[i],prefix=(path?path+'.':'')+(i+1)+'：';
       if(!s||typeof s!=='object'||Array.isArray(s))return prefix+'步骤必须是 JSON 对象';
+      if(s.t==='miniapp_open')browserOpen=true;
+      else if(['wait_cf','browser_click','browser_wait_result','follow_return_url'].includes(s.t)){if(!browserOpen)return prefix+'这组网页步骤要接在「打开小程序」后面'}
+      else browserOpen=false;
       const fields=STEP_FIELDS[s.t];if(!fields)return prefix+'不支持步骤类型 '+String(s.t||'（空）');
       const optional=s.t==='captcha'?['source']:[],missing=fields.find(key=>!Object.prototype.hasOwnProperty.call(s,key)),extra=Object.keys(s).find(key=>!fields.includes(key)&&!optional.includes(key));
       if(missing)return prefix+'缺少字段 '+missing;if(extra)return prefix+'包含未知字段 '+extra;
-      const strings={send:['to','text'],click:['to','text','emoji'],wait_reply:['from','success','fail','save'],extract:['from','regex','save'],captcha:['from','send_to','template'],set:['name','value'],if:['left','op','right'],while:['left','op','right'],ai_generate:['prompt','save']}[s.t]||[];
+      const strings={send:['to','text'],click:['to','text','emoji'],wait_reply:['from','success','fail','save'],extract:['from','regex','save'],captcha:['from','send_to','template'],set:['name','value'],if:['left','op','right'],while:['left','op','right'],ai_generate:['prompt','save'],miniapp_open:['bot','start_cmd','panel_kw','btn_kw','btn_chain','success_kw'],browser_click:['text']}[s.t]||[];
       if(strings.some(key=>typeof s[key]!=='string'))return prefix+'文本字段类型不正确';
       const booleans={send:['reply'],click:['any','ai','fresh'],wait_reply:['regex']}[s.t]||[];
       if(booleans.some(key=>typeof s[key]!=='boolean'))return prefix+'开关字段类型不正确';
-      const integers={wait:['ms'],click:['index','timeout_ms'],wait_reply:['timeout_ms'],extract:['group'],captcha:['length'],repeat:['times'],while:['max'],ai_generate:['max_tokens']}[s.t]||[];
+      const integers={wait:['ms'],click:['index','timeout_ms'],wait_reply:['timeout_ms'],extract:['group'],captcha:['length'],repeat:['times'],while:['max'],ai_generate:['max_tokens'],miniapp_open:['timeout_ms']}[s.t]||[];
       if(integers.some(key=>!Number.isInteger(s[key])))return prefix+'数值字段必须是整数';
       if(s.t==='send'&&!s.text.trim())return prefix+'请填写要发送的消息';
       if((s.t==='send'||s.t==='click')&&!s.to.trim()||s.t==='wait_reply'&&!s.from.trim()||s.t==='extract'&&!s.from.trim()||s.t==='captcha'&&(!s.from.trim()||!s.send_to.trim()))return prefix+'步骤目标或来源不能为空';
+      if(s.t==='miniapp_open'&&(!s.bot.trim()||!s.start_cmd.trim()||!s.btn_kw.trim()||!s.success_kw.trim()))return prefix+'请填写机器人、启动指令、按钮关键词和成功关键词';
+      if(s.t==='browser_click'&&!s.text.trim())return prefix+'请填写网页按钮文字';
       if(s.t==='wait'&&(s.ms<0||s.ms>3600000))return prefix+'等待时间须为 0–3600 秒';
       if((s.t==='click'||s.t==='wait_reply')&&(s.timeout_ms<1||s.timeout_ms>3600000))return prefix+'等待上限须为 0.001–3600 秒';
       if(s.t==='click'&&(s.index<0||s.index>100))return prefix+'按钮序号须为 0–100';
@@ -7493,6 +7697,10 @@ function stepIssue(list,requireOne=false){
         if(!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(s.save))return prefix+'AI 结果变量名不合法';
         if(s.max_tokens<64||s.max_tokens>4096)return prefix+'AI 输出上限须为 64–4096';
       }
+      if(s.t==='miniapp_open'){
+        if(!['target','source'].includes(s.bot)&&!s.bot.includes('{')&&!/^@?[A-Za-z][A-Za-z0-9_]{3,31}$/.test(s.bot))return prefix+'机器人用户名不合法，例如 @holivator_bot';
+        if(s.timeout_ms<1000||s.timeout_ms>900000)return prefix+'小程序总超时须为 1–900 秒';
+      }
       for(const key of strings){const issue=templateIssue(s[key]);if(issue)return prefix+issue}
       if(s.t==='click'&&s.mode!=='script'&&[s.to,s.text,s.emoji].some(value=>value.includes('{credential.')))return prefix+'AI 选按钮不能使用账号凭据变量';
       if(['wait_reply','extract'].includes(s.t)&&s.save&&!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(s.save))return prefix+'变量名只能使用字母、数字和下划线，且不能以数字开头';
@@ -7503,11 +7711,37 @@ function stepIssue(list,requireOne=false){
   if(requireOne&&!list.length)return '请至少添加一个步骤';
   return '';
 }
+function expandLegacyMiniApp(step){
+  const out=[{t:'miniapp_open',bot:step.bot||'target',start_cmd:step.start_cmd||'/start',
+    panel_kw:step.panel_kw||'',btn_kw:step.btn_kw||'打开 Mini App',btn_chain:step.btn_chain||'',
+    success_kw:step.success_kw||'签到成功,今日已签到,已签到',timeout_ms:step.timeout_ms||450000}];
+  for(const part of String(step.flow||'').split(/[|,，;；\n]+/)){
+    const token=part.trim();if(!token)continue;
+    const at=token.search(/[:：]/),head=(at<0?token:token.slice(0,at)).trim().toLowerCase(),arg=at<0?'':token.slice(at+1).trim();
+    if(head==='wait_cf')out.push({t:'wait_cf'});
+    else if(head==='click'&&arg)out.push({t:'browser_click',text:arg});
+    else if(head==='wait_result')out.push({t:'browser_wait_result'});
+    else if(head==='follow_return_url')out.push({t:'follow_return_url'});
+  }
+  return out;
+}
+function migrateLegacySteps(list){
+  if(!Array.isArray(list))return list;
+  const out=[];
+  for(const raw of list){
+    if(!raw||typeof raw!=='object'||Array.isArray(raw)){out.push(raw);continue}
+    if(raw.t==='miniapp'){out.push(...expandLegacyMiniApp(raw));continue}
+    const step=cloneJSON(raw);
+    for(const key of ['then','else','steps'])if(Array.isArray(step[key]))step[key]=migrateLegacySteps(step[key]);
+    out.push(step);
+  }
+  return out;
+}
 function syncStepJSON(){
   $('#cSteps').value=JSON.stringify(visualSteps,null,2);stepsError=stepIssue(visualSteps);$('#stepError').textContent=stepsError;
 }
 function readStepJSON(){
-  try{visualSteps=parseSteps($('#cSteps').value);stepsError=stepIssue(visualSteps);$('#stepError').textContent=stepsError;renderStepCards()}
+  try{visualSteps=migrateLegacySteps(parseSteps($('#cSteps').value));$('#cSteps').value=JSON.stringify(visualSteps,null,2);stepsError=stepIssue(visualSteps);$('#stepError').textContent=stepsError;renderStepCards()}
   catch(e){stepsError=e.message;$('#stepError').textContent=stepsError;$('#stepCards').replaceChildren()}
 }
 function setVisualSteps(value){$('#cSteps').value=typeof value==='string'?(value||'[]'):JSON.stringify(value||[]);readStepJSON()}
@@ -7623,6 +7857,28 @@ function renderStepList(list,box,prefix,depth){
       stepField(card,s,'save','写好后存成变量名（可留空）',{hint:'例如填 reply，之后用 {var.reply} 取用'});
       stepField(card,s,'max_tokens','最多写多少（token）','number',{min:64,max:4096,step:1,hint:'512 大约一段话；越长越贵'});
     }
+    if(type==='miniapp_open'){
+      const help=document.createElement('div');help.className='field-hint';help.textContent='这条会自己给机器人发启动指令、找 Mini App 按钮、取网页地址并打开浏览器。后面的「等人机验证 / 点网页按钮 / 等网页签到结果 / 回机器人」按卡片顺序接在它后面。';card.appendChild(help);
+      stepField(card,s,'bot','小程序在哪个机器人里',{hint:'例如 @holivator_bot；也可以填 target（用任务默认目标）或 {trigger.bot}'});
+      stepField(card,s,'start_cmd','先发什么指令',{hint:'通常是 /start；有些机器人要先发 /sign 才出按钮'});
+      stepField(card,s,'panel_kw','面板上出现什么词才算打开（可留空）',{hint:'例如“用户中心”“签到”；留空就不检查面板文字'});
+      stepField(card,s,'btn_kw','点哪个按钮打开小程序',{hint:'填按钮文字，例如“打开 Mini App”“签到”；找不到会按下面的链路继续找'});
+      stepField(card,s,'btn_chain','按钮找不到时的备选词（用 > 分隔，可留空）',{hint:'例如“打开 Mini App > 签到 > 进入”；按顺序尝试'});
+      stepField(card,s,'success_kw','页面出现什么算成功',{hint:'多个词用英文逗号分开，例如“已签到,今日已签到,签到成功”'});
+      stepField(card,s,'timeout_ms','整组网页步骤最多跑多久（秒）','number',{milliseconds:true,step:1,min:1,max:900,hint:'包含取地址、开浏览器和后面所有网页步骤；Holivator 这类一般 300–450 秒'});
+    }
+    if(type==='wait_cf'){
+      const help=document.createElement('div');help.className='field-hint';help.textContent='等页面上的 Turnstile 人机验证通过。站点没有验证就不要加；加了会让浏览器白等到超时。';card.appendChild(help);
+    }
+    if(type==='browser_click'){
+      stepField(card,s,'text','点网页上哪个按钮',{hint:'填按钮文字，例如“签到”“领取”；按文字找，不按序号'});
+    }
+    if(type==='browser_wait_result'){
+      const help=document.createElement('div');help.className='field-hint';help.textContent='等页面出现「打开小程序」里填的成功关键词，或者等页面自动签到完成。';card.appendChild(help);
+    }
+    if(type==='follow_return_url'){
+      const help=document.createElement('div');help.className='field-hint';help.textContent='验证接口返回 return_url 时，自动用当前 Telegram 账号给机器人发 /start 并继续等回执；返回地址的站才需要。';card.appendChild(help);
+    }
     const actions=document.createElement('div');actions.className='custom-step-actions';
     for(const [label,offset] of [['上移',-1],['下移',1],['删除',0]]){const b=document.createElement('button');b.type='button';b.className=offset?'ghost':'danger';b.textContent=label;b.disabled=offset!==0&&(i+offset<0||i+offset>=list.length);b.addEventListener('click',()=>offset?moveStep(list,i,offset):removeStep(list,i));actions.appendChild(b)}
     card.appendChild(actions);box.appendChild(card);
@@ -7631,7 +7887,7 @@ function renderStepList(list,box,prefix,depth){
 function renderStepCards(){const box=$('#stepCards');box.replaceChildren();renderStepList(visualSteps,box,'',0)}
 function fillStep(k){
   if(!Object.prototype.hasOwnProperty.call(STEP_HINTS,k))return;
-  try{visualSteps=parseSteps($('#cSteps').value)}catch(e){return toast(e.message,1)}
+  try{visualSteps=migrateLegacySteps(parseSteps($('#cSteps').value))}catch(e){return toast(e.message,1)}
   if(visualSteps.length>=50)return toast('最多 50 个顶层步骤，请先删除一个步骤再添加',1);
   visualSteps.push(cloneJSON(STEP_HINTS[k]));syncStepJSON();renderStepCards();
 }
@@ -7742,6 +7998,9 @@ function renderPoemGroupOptions(selected=$('#pTarget').value){
 function togglePoemBoxFields(){
   $('#pBoxFields').classList.toggle('hidden',!$('#pBox').checked);
 }
+function togglePoemGuardFields(){
+  $('#pGuardFields').classList.toggle('hidden',!$('#pGuard').checked);
+}
 function syncPoemTaskWindows(){
   const independent=$('#pIndependent').checked;
   for(const id of ['pWinStart','pWinEnd'])$('#'+id).disabled=signinGlobal.enabled&&!independent;
@@ -7758,6 +8017,7 @@ function cancelPoemEdit(){
   $('#pName').value='';$('#pTarget').value='';renderPoemGroupOptions('');
   $('#pFinal').value='就位';$('#pBox').checked=true;$('#pBoxText').value='盲盒';$('#pBoxEmoji').value='🎁';
   $('#pBoxWait').value=12;$('#pDelete').checked=false;
+  $('#pGuard').checked=false;$('#pGuardBot').value='@luckyhammer_bot';$('#pGuardBtn').value='验证';$('#pGuardWait').value=12;togglePoemGuardFields();
   $('#pWinStart').value='08:00';$('#pWinEnd').value='12:00';$('#pIndependent').checked=false;
   
   $('#pCommandDelay').value=1.6;$('#pResultTimeout').value=30;
@@ -7766,6 +8026,7 @@ function cancelPoemEdit(){
 }
 function openPoemForm(){
   cancelPoemEdit();renderPoemGroupOptions();showPoemForm();$('#pName').value='群诗词签到';$('#pTarget').focus();
+  guardReminder('稳健群会随机发 @luckyhammer_bot 验证，不点会永久禁言。建议保存后到下方「防群验证」再建一个任务持续监听。');
 }
 function editPoemItem(id){
   const a=autos.find(x=>x.id===id);if(!a)return;
@@ -7773,6 +8034,7 @@ function editPoemItem(id){
   $('#pName').value=a.name||'';renderPoemGroupOptions(a.target||'');
   $('#pFinal').value=a.keywords||'就位';$('#pBox').checked=!!a.click_btn;$('#pBoxText').value=a.btn_text||'盲盒';$('#pBoxEmoji').value=a.btn_emoji||'🎁';
   $('#pBoxWait').value=a.poem_box_wait??12;$('#pDelete').checked=!!a.poem_delete_on_success;
+  $('#pGuard').checked=!!a.poem_guard_enabled;$('#pGuardBot').value=a.poem_guard_bot||'@luckyhammer_bot';$('#pGuardBtn').value=a.poem_guard_btn_text||'验证';$('#pGuardWait').value=a.poem_guard_wait??12;togglePoemGuardFields();
   $('#pWinStart').value=a.win_start||'08:00';$('#pWinEnd').value=a.win_end||'12:00';
   $('#pIndependent').checked=!!a.signin_independent;
   $('#pCommandDelay').value=a.command_delay??1.6;$('#pResultTimeout').value=a.result_timeout??30;
@@ -7783,6 +8045,58 @@ function editPoemItem(id){
 function closePoemForm(){
   const el=document.getElementById('af-poem');if(el)el.classList.remove('show');
   document.body.style.overflow='';cancelPoemEdit();if(typeof tpClose==='function')tpClose();
+}
+function guardReminder(message){
+  const t=$('#toast');if(!t)return;
+  try{if(window.__guardReminderTimer){clearTimeout(window.__guardReminderTimer);window.__guardReminderTimer=null}}catch(e){}
+  t.classList.remove('grid','err');t.classList.add('show','action');
+  t.innerHTML=`<span style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(message)}</span><button type="button" class="ghost toast-jump" data-guard-jump>去添加防群验证</button>`;
+  const jump=t.querySelector('[data-guard-jump]');
+  if(jump)jump.onclick=()=>{
+    t.classList.remove('show');t.classList.remove('action');
+    try{if(window.__guardReminderTimer)clearTimeout(window.__guardReminderTimer)}catch(e){}
+    window.__guardReminderTimer=null;
+    openGuardForm();
+  };
+  window.__guardReminderTimer=setTimeout(()=>{t.classList.remove('show','action');window.__guardReminderTimer=null},8000);
+}
+function renderGuardGroupOptions(selected=$('#gdGroup').value){
+  const groups=(typeof watchedGroups!=='undefined'&&Array.isArray(watchedGroups))?watchedGroups:[],sel=String(selected||''),valid=!sel||groups.some(g=>String(g.chat_id)===sel);
+  const rows=groups.map(g=>`<option value="${esc(String(g.chat_id))}">${esc(g.name||String(g.chat_id))} · ${esc(String(g.chat_id))}</option>`).join('');
+  const stale=sel&&!valid?`<option value="${esc(sel)}">⚠ ${esc(sel)}（不在当前监听群）</option>`:'';
+  $('#gdGroup').innerHTML='<option value="">请选择监听群</option>'+rows+stale;
+  $('#gdGroup').value=(sel&&(valid||stale))?sel:'';
+}
+async function loadGuardGroups(){
+  if(!watchedGroupsLoaded)await loadRuleGroups();
+  renderGuardGroupOptions();
+}
+function showGuardForm(){
+  document.getElementById('af-guard').classList.add('show');
+  document.body.style.overflow='hidden';
+}
+function cancelGuardEdit(){
+  editAuto=null;editAutoAccount=null;
+  $('#gdName').value='';$('#gdGroup').value='';renderGuardGroupOptions('');
+  $('#gdTarget').value='@luckyhammer_bot';$('#gdBtn').value='验证';$('#gdEmoji').value='';$('#gdEnabled').checked=true;
+  $('#gdCancel').style.display='none';$('#gdFormTitle').textContent='新增 / 编辑防群验证';
+}
+async function openGuardForm(){
+  cancelGuardEdit();await loadGuardGroups();showGuardForm();$('#gdName').value='防群验证';$('#gdGroup').focus();
+  guardReminder('稳健群的验证由发言触发，诗词签到也可能触发；这个任务会持续监听所选群，只点回复你的验证。');
+}
+function editGuardItem(id){
+  const a=autos.find(x=>x.id===id);if(!a)return;
+  cancelGuardEdit();editAuto=a;editAutoAccount=accountContext();
+  $('#gdName').value=a.name||'';renderGuardGroupOptions(a.groups||'');
+  $('#gdTarget').value=a.target||'@luckyhammer_bot';$('#gdBtn').value=a.btn_text||'验证';$('#gdEmoji').value=a.btn_emoji||'';
+  $('#gdEnabled').checked=!!a.enabled;
+  $('#gdCancel').style.display='inline-block';$('#gdFormTitle').textContent='编辑防群验证';
+  loadGuardGroups();showGuardForm();
+}
+function closeGuardForm(){
+  const el=document.getElementById('af-guard');if(el)el.classList.remove('show');
+  document.body.style.overflow='';cancelGuardEdit();if(typeof tpClose==='function')tpClose();
 }
 async function saveAuto(type){
   const c=editAutoAccount||accountContext(),wasEditing=!!editAuto;
@@ -7822,10 +8136,13 @@ async function saveAuto(type){
       return toast('等待最终回复上限须为 1–300 秒，步进 1 秒',1);
   }else if(type==='poem'){
     const wait=$('#pBoxWait').value.trim()===''?12:Number($('#pBoxWait').value);
+    const guardWait=$('#pGuardWait').value.trim()===''?12:Number($('#pGuardWait').value);
     body={type:'signin_poem',name:$('#pName').value.trim(),target:$('#pTarget').value.trim(),
       command:'',reply_text:'',keywords:$('#pFinal').value.trim(),
       is_chat:1,click_btn:$('#pBox').checked?1:0,btn_text:$('#pBoxText').value.trim()||'盲盒',btn_emoji:$('#pBoxEmoji').value.trim(),
       signin_poem_mode:1,poem_box_wait:wait,poem_delete_on_success:$('#pDelete').checked?1:0,
+      poem_guard_enabled:$('#pGuard').checked?1:0,poem_guard_bot:$('#pGuardBot').value.trim()||'@luckyhammer_bot',
+      poem_guard_btn_text:$('#pGuardBtn').value.trim()||'验证',poem_guard_btn_emoji:'',poem_guard_wait:guardWait,
       win_start:$('#pWinStart').value.trim(),win_end:$('#pWinEnd').value.trim(),
       signin_independent:$('#pIndependent').checked?1:0,signin_second_enabled:0,
       signin_second_start:'12:00',signin_second_end:'12:30',
@@ -7836,8 +8153,18 @@ async function saveAuto(type){
       signin_recognition_mode:'none',signin_captcha:0,button_mode:'script',click_times:1,click_interval:300,refresh_buttons:1};
     if(!body.name||!body.target||!body.keywords)return toast('请选择目标群并填写名称和触发词',1);
     if(!Number.isInteger(wait)||wait<0||wait>120)return toast('盲盒等待须为 0–120 秒',1);
+    if(!Number.isInteger(guardWait)||guardWait<0||guardWait>120)return toast('群验证等待须为 0–120 秒',1);
+    if(body.poem_guard_enabled&&(!/^@[A-Za-z][A-Za-z0-9_]{3,31}$/.test(body.poem_guard_bot)||!body.poem_guard_btn_text))return toast('请填写有效的验证机器人和按钮关键词',1);
     if(!Number.isFinite(body.command_delay)||body.command_delay<0||body.command_delay>120||Math.abs(body.command_delay*10-Math.round(body.command_delay*10))>1e-7)return toast('两条消息间隔须为 0–120 秒，步进 0.1 秒',1);
     if(!Number.isInteger(body.result_timeout)||body.result_timeout<1||body.result_timeout>300)return toast('等待机器人回复上限须为 1–300 秒',1);
+  }else if(type==='guard'){
+    body={type:'signin_guard',name:$('#gdName').value.trim(),groups:$('#gdGroup').value.trim(),target:$('#gdTarget').value.trim()||'@luckyhammer_bot',
+      btn_text:$('#gdBtn').value.trim()||'验证',btn_emoji:$('#gdEmoji').value.trim(),enabled:$('#gdEnabled').checked?1:0,
+      button_mode:'script'};
+    if(!body.name)return toast('请填写任务名称',1);
+    if(!/^-?[0-9]+$/.test(body.groups))return toast('请选择一个监听群',1);
+    if(!/^@[A-Za-z][A-Za-z0-9_]{3,31}$/.test(body.target))return toast('验证机器人用户名不合法，如 @luckyhammer_bot',1);
+    if(!body.btn_text)return toast('请填写验证按钮关键词',1);
   }else if(type==='scheduled_register'){
     const rawDate=$('#trDate').value.trim(),digits=rawDate.replace(/\D/g,''),date=/^\d{8}$/.test(digits)?digits.slice(0,4)+'-'+digits.slice(4,6)+'-'+digits.slice(6,8):rawDate;
     const clock=$('#trTime').value.trim(),second=Number($('#trSecond').value),timeout=Number($('#trTimeout').value),closedRetry=$('#trClosedRetry').checked;
@@ -8214,6 +8541,12 @@ function readableCustomSteps(value){
       if(step.t==='repeat')return '重复 '+step.times+' 次';
       if(step.t==='while')return '最多 '+step.max+' 次，直到 '+step.left+' '+step.op+' '+step.right;
       if(step.t==='ai_generate')return 'AI → '+step.save;
+      if(step.t==='miniapp_open')return (step.bot||'默认机器人')+' / 打开小程序';
+      if(step.t==='wait_cf')return '等人机验证';
+      if(step.t==='browser_click')return '点网页按钮 '+(step.text||'');
+      if(step.t==='browser_wait_result')return '等网页签到结果';
+      if(step.t==='follow_return_url')return '拿到 return_url 后回机器人';
+      if(step.t==='miniapp')return (step.bot||'默认机器人')+' / 旧版 '+(step.flow||'未填流程');
       return '';
     };
     const walk=(items,indent)=>items.map((step,index)=>{
@@ -10152,6 +10485,7 @@ function renderAITestProviders(){
 function syncSigninRecognitionFields(){
   const mode=$('#sRecognitionMode').value;
   $('#sCaptchaProviderWrap').classList.toggle('hidden',mode==='none'||mode==='emoji');
+  $('#sAnswerActionWrap').classList.toggle('hidden',!['captcha','text','image'].includes(mode));
   $('#sImagePromptWrap').classList.toggle('hidden',mode!=='image');
   $('#sPoemHintWrap').classList.toggle('hidden',mode!=='poem');
   $('#sEmojiHintWrap').classList.toggle('hidden',mode!=='emoji');
@@ -12145,6 +12479,7 @@ async function loadRuleGroups(){
     renderWaterAIGroups();
     renderCodeGroupOptions();
     renderPoemGroupOptions();
+    renderGuardGroupOptions();
     if(allRules.length)loadRules();   // 群名到位后刷新规则列表的「范围」文案
   }catch(e){}
 }
@@ -12298,7 +12633,7 @@ function logStableId(h){
   if(h&&h.id!==undefined&&h.id!==null)return String(h.id);
   return [h?.ts??'',h?.action??'',h?.rule_id??'',h?.chat_id??''].join('|');
 }
-function resetLogOpenState(){logOpenIds.clear();logTraceCache.clear();if(typeof logBefore!=='undefined'){logBefore=0;logHasMore=false;if($('#logMore'))$('#logMore').disabled=true}}
+function resetLogOpenState(){logOpenIds.clear();logTraceCache.clear();if(typeof logBefore!=='undefined'){logBefore=0;logHasMore=false;logLoadedMore=false;if($('#logMore'))$('#logMore').disabled=true}}
 function logSummary(h,ok){
   try{
     const d=h.detail||{};
@@ -12351,10 +12686,10 @@ function logRow(h){
     add('指令',d.command||h.content);
     add('回复',d.reply||h.reply);
     if(d.site)add('站点',d.site);
-    if(d.cf)add('方式','CF 验证签到（小程序 + Turnstile）');
+    if(d.cf)add('方式','MiniApp 签到（小程序）');
     add('按钮',d.button);
     if(d.button_mode)add('按钮模式',buttonModeLabel(d.button_mode));
-    if(d.shots&&d.shots.length)add('截图',d.shots.length+' 张（在「自动 → CF 验证签到」里看）');
+    if(d.shots&&d.shots.length)add('截图',d.shots.length+' 张（在「自动 → MiniApp 签到」里看）');
     if(d.button_source)add('按钮来源',d.button_source==='latest_history'?'最近历史菜单':'本轮新消息或编辑');
     add('AI 按钮结果',d.button_ai_result);
     add('按钮弹窗',d.popup);
@@ -12366,6 +12701,19 @@ function logRow(h){
     if(d.result_timeout!=null)add('等待最终回复上限',d.result_timeout+' 秒');
     if(d.refresh_buttons!=null)add('连点模式',Number(d.refresh_buttons)===0?'复用同一按钮':'刷新按钮状态');
     add('积分',d.points);
+    if(d.mode==='poem_group'){
+      add('上句',d.first);add('下句',d.second);add('触发词',d.final);
+      const boxState=String(d.box||'');
+      const boxText={success:'已领取',already:'已被领取/失效',click_failed:'点击失败',not_found:'没等到我们发出的盲盒消息，已跳过',none:'没等到我们发出的盲盒消息，已跳过',missing:'没等到我们发出的盲盒消息，已跳过'}[boxState]||(boxState||'未触发');
+      add('盲盒',boxText);
+      add('盲盒按钮',d.box_button);
+      if(d.box_reply)add('盲盒回复',d.box_reply);
+      if(d.poem_box_wait!=null)add('盲盒等待',String(d.poem_box_wait)+' 秒');
+      add('已发消息',(Array.isArray(d.sent_messages)?d.sent_messages.length:0)?String(d.sent_messages.length)+' 条':'');
+      add('已删消息',(Array.isArray(d.deleted_messages)?d.deleted_messages.length:0)?String(d.deleted_messages.length)+' 条':'');
+      add('删除失败',Array.isArray(d.delete_errors)&&d.delete_errors.length?d.delete_errors.join('；'):'');
+      if(d.note)add('说明',d.note);
+    }
     if(!pending)add('失败原因',d.error);
   }else if(['link_register','button_register','code_register'].includes(h.action)){
     add('来源群',d.source_chat);add('首条指令',d.command);
@@ -12458,7 +12806,7 @@ async function clearLogs(days){
     if(!isCurrentAccount(c))return;resetLogOpenState();toast('已删除 '+d.deleted+' 条');loadLogs();loadActivityCenter(true);
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
 }
-let logBefore=0,logMoreBusy=false,logHasMore=false;
+let logBefore=0,logMoreBusy=false,logHasMore=false,logLoadedMore=false;
 async function loadMoreLogs(){
   if(logMoreBusy||!logHasMore||!logBefore)return;const c=accountContext(),kind=logKind,q=logQ,before=logBefore;
   logMoreBusy=true;$('#logMore').disabled=true;
@@ -12468,8 +12816,11 @@ async function loadMoreLogs(){
     const hits=Array.isArray(d.hits)?d.hits:[];logHasMore=!!d.has_more;
     const box=$('#logList');
     rememberFlockTraceScroll();
-    box.innerHTML+=hits.map(logRow).join('');
+    // 追加而不是重写整个列表：已展开的详情、内部滚动位置和页面滚动都不会被重置。
+    const moreHtml=hits.map(logRow).join('');
+    if(typeof box.insertAdjacentHTML==='function')box.insertAdjacentHTML('beforeend',moreHtml);else box.innerHTML+=moreHtml;
     restoreFlockTraceScroll();
+    logLoadedMore=true;
     if(hits.length)logBefore=Number(hits[hits.length-1].id)||logBefore;
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}finally{logMoreBusy=false;if(isCurrentAccount(c))$('#logMore').disabled=!logHasMore||!logBefore}
 }
@@ -12562,7 +12913,7 @@ function refreshVisibleTab(){
   else if(activeTab==='rules')loadRules();
   else if(activeTab==='settings')loadSettings();
 }
-function pollVisibleState(){if(panelLocked||pageIsHidden())return;loadState();loadLogs();if(activeTab==='settings'&&!waterAISkillBusy&&!waterAISkillLoading)loadFlockSkill(true)}
+function pollVisibleState(){if(panelLocked||pageIsHidden())return;loadState();if(activeTab==='logs'){const reading=logLoadedMore||logMoreBusy||logOpenIds.size>0||window.scrollY>120;if(!reading)loadLogs()}else{loadLogs()}if(activeTab==='settings'&&!waterAISkillBusy&&!waterAISkillLoading)loadFlockSkill(true)}
 if(document.addEventListener)document.addEventListener('visibilitychange',()=>{if(!pageIsHidden())refreshVisibleTab()});
 // ---------- 群游戏 ----------
 let gameTasks=[],gameEditId=null,gameLogStats={},gameLogItems=[];

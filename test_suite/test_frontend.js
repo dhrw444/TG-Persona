@@ -189,22 +189,25 @@ async function test(name,fn){
   await test('背景氛围层：三团柔光，四套主题昼夜各有一套颜色',async()=>{
     assert(html.includes('<div class="bg-aura" aria-hidden="true"><i class="ba1"></i><i class="ba2"></i><i class="ba3"></i></div>'));
     assert(/\.bg-aura\{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden/.test(html));
-    assert(html.includes('radial-gradient(circle,var(--aura-a),transparent 66%)'));
+    assert(html.includes('radial-gradient(circle,var(--aura-a),transparent 64%)'));
     assert(html.includes('@keyframes auraFloat'));
     assert(html.includes('@media(prefers-reduced-motion:reduce){.bg-aura i{animation:none}}'));
-    assert(html.includes('html[data-theme="light"] .bg-aura{opacity:.62}'));
+    assert(html.includes('html[data-theme="light"] .bg-aura{opacity:.55}'));
+    // 底部用页面底色收光，保证页脚回到纯黑
+    assert(html.includes('.bg-aura::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 52%,var(--bg) 94%)}'));
+    assert(html.includes('radial-gradient(circle,var(--aura-a),transparent 64%)'));
     // 基础（森林）暗/亮
-    assert(html.includes('--aura-a:rgba(88,180,132,.16)'));
-    assert(html.includes('--aura-a:rgba(87,135,72,.10)'));
+    assert(html.includes('--aura-a:rgba(88,180,132,.10)'));
+    assert(html.includes('--aura-a:rgba(87,135,72,.072)'));
     // 墨纸
-    assert(html.includes('html[data-palette="paper"]{\n  --aura-a:rgba(243,240,231,.055)'));
-    assert(html.includes('html[data-palette="paper"][data-theme="light"]{\n  --aura-a:rgba(35,35,31,.038)'));
+    assert(html.includes('html[data-palette="paper"]{\n  --aura-a:rgba(243,240,231,.032)'));
+    assert(html.includes('html[data-palette="paper"][data-theme="light"]{\n  --aura-a:rgba(35,35,31,.028)'));
     // 昼夜（紫，最接近 Drivemby）
-    assert(html.includes('html[data-palette="daynight"]{\n  --aura-a:rgba(143,125,255,.18)'));
-    assert(html.includes('html[data-palette="daynight"][data-theme="light"]{\n  --aura-a:rgba(179,116,15,.075)'));
+    assert(html.includes('html[data-palette="daynight"]{\n  --aura-a:rgba(143,125,255,.115)'));
+    assert(html.includes('html[data-palette="daynight"][data-theme="light"]{\n  --aura-a:rgba(179,116,15,.055)'));
     // 罐景
-    assert(html.includes('html[data-palette="capsule"]{\n  --aura-a:rgba(48,72,150,.30)'));
-    assert(html.includes('html[data-palette="capsule"][data-theme="light"]{\n  --aura-a:rgba(169,99,26,.09)'));
+    assert(html.includes('html[data-palette="capsule"]{\n  --aura-a:rgba(48,72,150,.20)'));
+    assert(html.includes('html[data-palette="capsule"][data-theme="light"]{\n  --aura-a:rgba(169,99,26,.07)'));
     // 亮色透明度整体低于暗色，避免糊白
     assert(!/--aura-a:rgba\([^)]*,\.(2|3|4|5|6|7|8|9)\)/.test(html.split('html[data-palette="capsule"][data-theme="light"]')[1]||''));
   });
@@ -382,7 +385,7 @@ async function test(name,fn){
     assert(html.includes('onclick="openPoemForm()"'));
     assert(html.includes('<select id="pTarget" required>'));
     assert(!html.includes('id="pSecondWindow"'));
-    assert(!html.includes('id="pFirst"')&&!html.includes('id="pSecond"')&&html.includes('诗句来源：内置诗库'));
+    assert(!html.includes('id="pFirst"')&&!html.includes('id="pSecond"')&&html.includes('诗句来源：内置诗库')&&html.includes('七言'));
     assert(!formOf('signin').includes('sPoemMode'));
     run("openPoemForm()");
     assert.strictEqual(element('#pName').value,'群诗词签到');
@@ -1173,11 +1176,12 @@ async function test(name,fn){
     assert.throws(()=>ex("parseSteps(JSON.stringify(Array.from({length:51},()=>({t:'wait',ms:0}))))"),/50/);
     ex("setVisualSteps(JSON.stringify(Array.from({length:50},()=>({t:'wait',ms:0}))));fillStep('wait')");assert.strictEqual(JSON.parse(q('#cSteps').value).length,50);
   });
-  await test('三个模板都确认替换，注册链接模板使用触发变量和凭证',async()=>{
+  await test('四个模板都确认替换，注册链接模板使用触发变量和凭证',async()=>{
     ex("setVisualSteps(JSON.stringify([{t:'wait',ms:1}]))");q('#stepTemplate').value='basic';const before=q('#cSteps').value;app.window.confirm=()=>false;ex('applyStepTemplate()');assert.strictEqual(q('#cSteps').value,before);
     app.window.confirm=()=>true;ex('applyStepTemplate()');assert.deepStrictEqual(JSON.parse(q('#cSteps').value).map(step=>step.t),['send','wait','click','wait_reply']);assert.deepStrictEqual(copy(ex('buildCustomTrigger()')),{mode:'manual'});
     q('#stepTemplate').value='registration';ex('applyStepTemplate()');const registration=q('#cSteps').value;assert(registration.includes('{trigger.bot}')&&registration.includes('{trigger.payload}')&&registration.includes('{credential.user}')&&registration.includes('{credential.secret}'));assert.strictEqual(copy(ex('buildCustomTrigger()')).mode,'group');assert.strictEqual(q('#cTarget').value,'{trigger.bot}');
     q('#stepTemplate').value='scheduled';ex('applyStepTemplate()');assert.strictEqual(copy(ex('buildCustomTrigger()')).mode,'schedule');assert(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(copy(ex('buildCustomTrigger()')).at));
+    q('#stepTemplate').value='miniapp';ex('applyStepTemplate()');const mini=JSON.parse(q('#cSteps').value);assert.deepStrictEqual(mini.map(step=>step.t),['miniapp_open','wait_cf','browser_click','browser_wait_result']);assert.strictEqual(mini[0].bot,'target');assert.strictEqual(q('#cTarget').value,'@holivator_bot');assert.strictEqual(copy(ex('buildCustomTrigger()')).mode,'manual');
   });
   await test('自定义任务精确保存触发与步骤，凭证只通过独立POST发送',async()=>{
     ex("cancelAutoEdit('custom');editAutoAccount=accountContext()");q('#cName').value='凭证流程';q('#cTarget').value='{trigger.bot}';q('#cRetry').value='2';q('#cUser').value='测试用户';q('#cSecret').value='test-secret';
@@ -1914,6 +1918,25 @@ async function test(name,fn){
     assert.strictEqual(t.textContent,'已保存');
     assert(!t.classList.contains('grid'));
   });
+  await test('观看时长支持三种模式并在卡片显示周期累计',async()=>{
+    assert(html.includes('<select id="eDurMode" onchange="eDurModeSync()">'));
+    for(const mode of ['bytes','range','quota'])assert(html.includes(`<option value="${mode}">`),'缺少模式 '+mode);
+    assert(html.includes('id="eDurMin"')&&html.includes('id="eDurMax"'));
+    assert(html.includes('id="eQuotaDays"')&&html.includes('id="eQuotaMin"'));
+    assert(html.includes('function eDurModeSync()'));
+    assert(html.includes('function embyDurationText(a)'));
+    assert(html.includes('${esc(embyDurationText(a))}'),'账号卡要显示观看模式与累计');
+    assert(html.includes("观看任务：${win} 天 ${target} 分钟 · 已看 ${watched.toFixed(1)} 分钟"));
+    assert(html.includes("duration_mode:$('#eDurMode').value"));
+    assert(html.includes("dur_min_sec:Math.max(1,Number($('#eDurMin').value)||3)*60"));
+    assert(html.includes("quota_days:Math.max(1,Number($('#eQuotaDays').value)||14)"));
+    assert(html.includes('拉流上限是这个任务自己的'),'账号表单要说明上限按任务设置');
+    // 全局设置只留并发和重试，不再有拉流上限 / 观看时长
+    assert(!html.includes('id="kaCapCfg"'),'全局不应再有默认拉流上限');
+    assert(!html.includes('id="kaDurMode"'),'全局不应再有观看时长设置');
+    assert(html.includes("const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4}"));
+    assert(html.includes("return cap+'MB';"),'卡片直接显示任务自己的上限');
+  });
   await test('观看保号最近执行与账号详情左对齐',async()=>{
     const code=slice('function renderEmbyAccounts(){','box.onclick=e=>');
     assert(code.indexOf('最近执行')<code.indexOf('auto-actions'));
@@ -2410,6 +2433,14 @@ async function test(name,fn){
     context.logFixture={action:'emby',ok:1,ts:1,grp_name:'略略略',detail:{account:'略略略',item:'小黄人与大怪兽',message:'观看完成',play_sec:390,bytes:419430400,steps:[{name:'开始观看',ok:true}]}};
     const markup=run('logRow(logFixture)');assert(markup.includes('略略略')&&markup.includes('小黄人与大怪兽'));assert(markup.includes('观看时长')&&markup.includes('6 分 30 秒'));assert(markup.includes('400.0 MB'));assert(markup.includes('步骤 1')&&markup.includes('开始观看'));
   });
+  await test('群诗词签到日志显示盲盒领取结果',async()=>{
+    context.logFixture={action:'signin',ok:1,ts:1,chat_id:'@poem',detail:{task:'诗词签到',mode:'poem_group',first:'上句',second:'下句',final:'就位',box:'success',box_button:'盲盒',box_reply:'恭喜获得',poem_box_wait:12,sent_messages:[1,2,3],deleted_messages:[1]}};
+    const markup=run('logRow(logFixture)');
+    assert(markup.includes('盲盒')&&markup.includes('已领取'),'日志要显示盲盒已领取');
+    assert(markup.includes('恭喜获得')&&markup.includes('12 秒'),'日志要带盲盒回复和等待时长');
+    context.logFixture.detail={...context.logFixture.detail,box:'not_found',box_reply:''};
+    assert(run('logRow(logFixture)').includes('没等到我们发出的盲盒消息'),'没等到盲盒也要写明');
+  });
   await test('日志轮询重绘保留当前展开详情',async()=>{
     assert(js.includes('let logOpenIds=new Set()'));
     assert(js.includes("open=logOpenIds.has(logId)?' open':''"));
@@ -2684,6 +2715,26 @@ async function test(name,fn){
     ex("setVisualSteps('[{\"t\":\"wait\",\"ms\":1}]')");ex("fillStep('captcha')");
     const step=JSON.parse(q('#cSteps').value)[1];assert.strictEqual(step.source,'image');
   });
+  await test('小程序步骤拆成独立卡片并能和普通步骤组合',async()=>{
+    ex("setVisualSteps('[]')");ex("fillStep('miniapp_open')");ex("fillStep('wait_cf')");ex("fillStep('browser_click')");ex("fillStep('browser_wait_result')");
+    const steps=JSON.parse(q('#cSteps').value);
+    assert.deepStrictEqual(steps.map(step=>step.t),['miniapp_open','wait_cf','browser_click','browser_wait_result']);
+    assert.strictEqual(steps[0].bot,'@holivator_bot');
+    assert.strictEqual(steps[2].text,'签到');
+    assert.strictEqual(ex("stepIssue([{...STEP_HINTS.miniapp_open},{...STEP_HINTS.wait_cf},{...STEP_HINTS.browser_click},{...STEP_HINTS.browser_wait_result}],true)"),'');
+    assert(ex("stepIssue([{...STEP_HINTS.miniapp_open,bot:'bad name'}],true)").includes('机器人用户名'));
+    assert(ex("stepIssue([{...STEP_HINTS.miniapp_open,timeout_ms:0}],true)").includes('小程序总超时'));
+    assert(ex("stepIssue([{...STEP_HINTS.miniapp_open},{...STEP_HINTS.browser_click,text:''}],true)").includes('按钮文字'));
+    assert(ex("stepIssue([{...STEP_HINTS.wait_cf}],true)").includes('打开小程序'));
+    assert(ex("stepIssue([{...STEP_HINTS.miniapp_open},{t:'wait',ms:1},{...STEP_HINTS.wait_cf}],true)").includes('打开小程序'));
+  });
+  await test('旧版 miniapp 合并步骤自动拆成独立卡片',async()=>{
+    ex("setVisualSteps(JSON.stringify([{t:'miniapp',bot:'target',btn_kw:'打开 Mini App',success_kw:'已签到',flow:'wait_cf|click:签到|wait_result'}]))");
+    const steps=JSON.parse(q('#cSteps').value);
+    assert.deepStrictEqual(steps.map(step=>step.t),['miniapp_open','wait_cf','browser_click','browser_wait_result']);
+    assert.strictEqual(steps[2].text,'签到');
+    assert.strictEqual(ex('stepIssue(visualSteps)'),'');
+  });
   await test('表情顺序验证只在签到表单出现且不带验证来源',async()=>{
     prepareSignin();element('#sRecognitionMode').value='emoji';run('syncSigninRecognitionFields()');
     assert.strictEqual(element('#sCaptchaSourceWrap').classList.contains('hidden'),true);
@@ -2789,6 +2840,18 @@ async function test(name,fn){
     assert(js.includes("未检测到官方 Chrome，点「装 Chrome」"),'没装 Chrome 时要直接提示去装');
     assert(js.includes("chromium:'Chrome 安装'"),'安装进度阶段名要用 Chrome 安装');
   });
+  await test('CF验证环境顶部可选择只给签到用的出口节点',async()=>{
+    const card=cardOf('cfEnvCard');
+    assert(card.indexOf('id="cfProxyNode"')>0,'CF验证环境里要有出口选择');
+    assert(card.indexOf('id="cfProxyNode"')<card.indexOf('id="cfEnvList"'),'选择器要在环境列表上方');
+    assert(card.includes('只作用于 CF 签到启动的 Chrome'),'要说明只影响 CF 签到浏览器');
+    assert(card.includes('不会改动全局出口'),'要说明签到结束不改全局');
+    assert(js.includes('async function loadCfProxy('),'缺少 loadCfProxy 实现');
+    assert(js.includes("api('/api/cf/proxy'"),'要接 CF 专用出口接口');
+    assert(js.includes('async function saveCfProxy('),'缺少 saveCfProxy 实现');
+    assert(js.includes("id==='account'?'CF 签到改回跟随当前出口'"),'切换后要提示当前选择');
+    assert(js.includes('loadCfProxy();'),'打开环境卡片时要加载出口选择');
+  });
   await test('CF 签到折叠计数在首屏就加载',async()=>{
     const boot=html.slice(html.indexOf("renderAccounts();loadAccounts();"));
     assert(boot.slice(0,300).includes("loadCf()"),"首屏启动链要加载 CF 签到目标，折叠计数不能一直是 0");
@@ -2883,6 +2946,12 @@ async function test(name,fn){
     assert(html.includes('立即自检'),'账号卡要有立即自检按钮');
     assert(js.includes('function tgProbeNow('),'要有手动自检实现');
     assert(!js.includes('get_me=None'),'前端不能再出现 get_me=None 这种话');
+  });
+  await test('日志加载更早只追加且CF运行日志不强制回底',async()=>{
+    assert(js.includes("insertAdjacentHTML('beforeend'"),'加载更早要追加，不能重写整个日志列表');
+    assert(js.includes('const reading=logLoadedMore||logMoreBusy||logOpenIds.size>0||window.scrollY>120'),'读日志时轮询要暂停重绘');
+    assert(js.includes('const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<24'),'CF 运行日志要先判断是否在底部');
+    assert(js.includes('if(first||atBottom)log.scrollTop=log.scrollHeight'),'只有原本在底部才跟随新步骤');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));

@@ -1,0 +1,57 @@
+# TG Persona · Docker 部署
+
+Docker 版和 systemd 版共用同一套代码，区别只在进程守护、数据目录和更新入口。镜像支持 `linux/amd64` 与 `linux/arm64`。
+
+> **只选一种部署方式。** 已经用 systemd 装过的机器不要再装 Docker 版；两套同时跑会抢端口或重复执行签到、水群。怎么选见主 README 的[「30 秒选型」](../README.md#deploy)。
+
+## 一键安装
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh | sudo bash
+```
+
+自定义密码和端口：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MakkaPakka518/TG-Persona/main/docker/install.sh \
+  | sudo PANEL_PASSWORD='至少六位' PORT=8090 bash
+```
+
+> root 用户去掉 `sudo`。已经用 systemd 部署过的，不要执行本节。
+
+脚本会创建 `tg-persona-data` 持久卷并启动容器。首次启动生成的面板密码只打印一次。
+
+## docker compose
+
+```bash
+cd docker
+PANEL_PASSWORD='至少六位' docker compose up -d
+```
+
+默认镜像：`ghcr.io/makkapakka518/tg-persona:latest`。也可以指定版本：
+
+```bash
+TG_PERSONA_IMAGE=ghcr.io/makkapakka518/tg-persona:1.53.0 docker compose up -d
+```
+
+每次 `main` 有推送，GitHub Actions 会自动构建并推送 `amd64` / `arm64` 镜像，标签取当时的 `VERSION`，同时更新 `latest`；不需要手动打 tag。连续推送时，旧的构建会被新构建取消。
+
+## 数据与升级
+
+- 所有账号会话、`config.db`、备份、代理内核、面板安装的 Python 依赖都在 `tg-persona-data:/app/data`，重建容器不丢。
+- 面板「设置 → 检查更新」在 Docker 里会通过 supervisord 重启应用，不会退出容器。低配机器默认最多等 180 秒（`TG_PERSONA_HEALTH_TIMEOUT` 可调 30–900 秒）。
+- 如果一定要 `docker compose pull` 重建容器，先备份数据卷；重建后需要重新点面板里的依赖安装（Chrome 解压在 `/app/data/tools/chrome`，会保留；apt 安装的 Xvfb/字体/Chrome 系统库会回到镜像初始状态）。
+- 不要把 SQLite 数据卷放到 SMB/NFS，使用 Docker named volume。
+
+## 可选依赖
+
+镜像只带面板运行必需的基础依赖。以下由用户在面板自行安装，装完留在数据卷里：
+
+- 设置 → CF 验证环境：Playwright、Chrome、Xvfb、中文字体。
+- 设置 → 依赖/账号页：ddddocr 等可选 Python 包。
+
+`arm64` 和 `amd64` 都支持 MiniApp 签到：面板会按架构安装官方 Chrome（arm64 用 `google-chrome-stable_current_arm64.deb`），Playwright 的 `libatomic1` 也会一起补。
+
+## 端口与反向代理
+
+容器内固定监听 `8090`，宿主机端口由 `PORT` 控制。反向代理时把 `TRUSTED_PROXIES` 设为代理地址，并确保代理覆盖 `X-Forwarded-For` / `X-Forwarded-Proto`。

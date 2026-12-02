@@ -292,6 +292,12 @@ def db_init(database=None):
             ts INTEGER, chat_id TEXT, rule_id INTEGER, msg_id INTEGER, action TEXT,
             content TEXT DEFAULT '', reply TEXT DEFAULT '', grp_name TEXT DEFAULT ''
         );
+        CREATE TABLE IF NOT EXISTS guard_clicks (
+            chat_id TEXT NOT NULL, message_id INTEGER NOT NULL,
+            task_id INTEGER DEFAULT 0, clicked_at INTEGER DEFAULT 0,
+            result TEXT DEFAULT '',
+            PRIMARY KEY(chat_id, message_id)
+        );
         CREATE TABLE IF NOT EXISTS automations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             type TEXT NOT NULL,                 -- signin | scheduled_register | grabcodes | redpacket
@@ -447,6 +453,11 @@ def db_init(database=None):
         ("signin_poem_mode", "INTEGER DEFAULT 0"),
         ("poem_box_wait", "INTEGER DEFAULT 12"),
         ("poem_delete_on_success", "INTEGER DEFAULT 0"),
+        ("poem_guard_enabled", "INTEGER DEFAULT 0"),
+        ("poem_guard_bot", "TEXT DEFAULT '@luckyhammer_bot'"),
+        ("poem_guard_btn_text", "TEXT DEFAULT '验证'"),
+        ("poem_guard_btn_emoji", "TEXT DEFAULT ''"),
+        ("poem_guard_wait", "INTEGER DEFAULT 12"),
     ):
         try:
             conn.execute(f"ALTER TABLE automations ADD COLUMN {col} {ddl}")
@@ -2104,7 +2115,9 @@ def _write_study(content):
 
 
 def _friends_path():
-    return BASE / "friends.md"
+    # Docker 版把 friends.md 放进持久卷；普通部署不设这个变量，路径保持原样。
+    override = str(os.environ.get("TG_FRIENDS_PATH") or "").strip()
+    return Path(override) if override else BASE / "friends.md"
 
 
 def _read_friends():
@@ -8024,6 +8037,11 @@ async def _await_task_button(ent, min_id, keyword, timeout=30, mode="script", hi
 
 
 SIGNIN_TASK_TYPES = ("signin", "signin_poem")
+GUARD_DEFAULT_BOT = "@luckyhammer_bot"
+GUARD_DEFAULT_BTN = "验证"
+GUARD_BUTTON_HINTS = ("验证", "驗證", "verify", "点击验证", "開始驗證", "开始验证",
+                      "解除", "禁言", "点击这里", "点此")
+GUARD_BUTTON_SKIP = ("已验证", "驗證已", "验证通过", "已通过", "已解除", "已失效", "已过期")
 
 
 def _is_signin_type(value):
@@ -8080,14 +8098,189 @@ async def _message_buttons(message):
         return getattr(message, "buttons", None) or []
 
 
+def _guard_verify_button(buttons, keyword=GUARD_DEFAULT_BTN, emoji=""):
+    """群验证只认回调按钮，且只点文字像验证的；URL 按钮一律不碰。"""
+    raw = str(keyword or "").strip()
+    keywords = (list(GUARD_BUTTON_HINTS) if not raw or raw == GUARD_DEFAULT_BTN
+                else [x.strip() for x in re.split(r"[,，\s]", raw) if x.strip()])
+    if not keywords:
+        keywords = [GUARD_DEFAULT_BTN]
+    emojis = [_norm_emoji(x) for x in re.split(r"[,，\s]", str(emoji or "")) if _norm_emoji(x)]
+    for row in _callback_buttons(buttons):
+        for button in row or []:
+            text = str(getattr(button, "text", "") or "").strip()
+            if not text or any(word in text for word in GUARD_BUTTON_SKIP):
+                continue
+            normalized = _norm_emoji(text)
+            if emojis and any(icon in normalized for icon in emojis):
+                return button
+            if any(word.lower() in text.lower() for word in keywords):
+                return button
+    return None
+
+
+def _guard_bot_match(target, sender):
+    """只认配置的验证机器人，避免同群其他 bot 发假按钮钓鱼。"""
+    if sender is None:
+        return False
+    wanted = str(target or GUARD_DEFAULT_BOT).strip()
+    username = str(getattr(sender, "username", "") or "").strip().lstrip("@")
+    if username and username.lower() == wanted.lstrip("@").lower():
+        return True
+    return bool(wanted.lstrip("@").isdigit() and str(getattr(sender, "id", "")) == wanted.lstrip("@"))
+
+
+def _guard_claim(chat_id, message_id, task_id):
+    """同一群同一条验证消息只点一次；诗词任务和独立防群验证共用这份去重。"""
+    db = get_account_db()
+    cur = db.execute(
+        "INSERT OR IGNORE INTO guard_clicks(chat_id,message_id,task_id,clicked_at,result) "
+        "VALUES(?,?,?,?, 'pending')", (str(chat_id), int(message_id), int(task_id), int(time.time())))
+    db.commit()
+    return bool(cur.rowcount)
+
+
+def _guard_release(chat_id, message_id):
+    try:
+        db = get_account_db()
+        db.execute("DELETE FROM guard_clicks WHERE chat_id=? AND message_id=?",
+                   (str(chat_id), int(message_id)))
+        db.commit()
+    except Exception:
+        pass
+
+
+def _guard_result(popup):
+    text = re.sub(r"\s+", " ", str(popup or "")).strip()
+    if not text:
+        return "clicked"
+    if any(word in text for word in ("失败", "错误", "失效", "过期", "无效", "禁言")):
+        return "failed"
+    if any(word in text for word in ("成功", "通过", "已解除", "完成")):
+        return "success"
+    return "clicked"
+
+
+async def _click_guard_button(button):
+    answer = await gated("点击群验证按钮", lambda: button.click())
+    popup = str(getattr(answer, "message", answer if isinstance(answer, str) else "") or "").strip()
+    return popup, _guard_result(popup)
+
+
+async def _run_guard_click(aid, chat_id, message, button, sender_name=""):
+    """后台点验证按钮；失败会释放去重记录并写日志，避免一条消息永久占坑。"""
+    a = get_account_db().execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
+    if a is None or not a["enabled"]:
+        return
+    bot_text = str(getattr(message, "raw_text", "") or "").strip()
+    popup, state = "", "failed"
+    last_error = ""
+    for attempt in range(3):
+        try:
+            popup, state = await _click_guard_button(button)
+            last_error = ""
+            break
+        except errors.FloodWaitError as error:
+            _guard_release(chat_id, message.id)
+            log.warning("群验证点击触发 FloodWait，任务=%s 群=%s 等待=%s 秒", a["name"], chat_id, error.seconds)
+            return
+        except Exception as error:  # noqa: BLE001
+            last_error = str(error)[:160]
+            if attempt < 2:
+                await asyncio.sleep(1.5)
+    if last_error:
+        _guard_release(chat_id, message.id)
+        state = "failed"
+        popup = last_error
+    try:
+        get_account_db().execute(
+            "UPDATE guard_clicks SET result=?, clicked_at=? WHERE chat_id=? AND message_id=?",
+            (state, int(time.time()), str(chat_id), int(message.id)))
+        get_account_db().commit()
+    except Exception:
+        pass
+    ok = state != "failed"
+    detail = {"kind": "signin_guard", "task": a["name"], "bot": a["target"],
+              "group": str(chat_id), "guard_bot": a["target"],
+              "guard_button": str(getattr(button, "text", "") or ""),
+              "guard_reply": popup[:200], "guard_state": state,
+              "message": bot_text[:300], "attempt": attempt + 1}
+    add_hit("signin", ok, chat_id=chat_id, rule_id=-aid, msg_id=int(message.id),
+            content=bot_text or "群验证", reply=popup or ("已点击群验证按钮" if ok else "群验证点击失败"),
+            sender=sender_name, detail=detail)
+    if ok:
+        log.info("防群验证已点击 任务=%s 群=%s 按钮=%s 结果=%s", a["name"], chat_id,
+                 detail["guard_button"], state)
+    else:
+        log.warning("防群验证点击失败 任务=%s 群=%s 错误=%s", a["name"], chat_id, popup[:120])
+        _notify_task_failure(a, "防群验证点击失败：" + popup[:120])
+
+
+async def on_guard_event(event):
+    """防群验证：只处理指定群里验证机器人回复自己消息时带的回调按钮。"""
+    if get_runtime().running["paused"] or not event.is_group or event.out:
+        return
+    autos = get_account_db().execute(
+        "SELECT * FROM automations WHERE enabled=1 AND type='signin_guard'"
+    ).fetchall()
+    if not autos:
+        return
+    chat = str(event.chat_id)
+    message = getattr(event, "message", event)
+    if not getattr(message, "reply_to_msg_id", None):
+        return
+    try:
+        reply = await event.get_reply_message()
+    except Exception:
+        reply = None
+    if reply is None or not bool(getattr(reply, "out", False)):
+        return
+    sender = getattr(event, "sender", None)
+    if sender is None:
+        try:
+            sender = await event.get_sender()
+        except Exception:
+            sender = None
+    sender_name = ""
+    for a in autos:
+        if str(a["groups"] or "").strip() != chat:
+            continue
+        if not _guard_bot_match(a["target"], sender):
+            continue
+        try:
+            buttons = await event.get_buttons()
+        except Exception:
+            buttons = []
+        button = _guard_verify_button(buttons, a["btn_text"], a["btn_emoji"])
+        if button is None:
+            continue
+        if not _guard_claim(chat, message.id, a["id"]):
+            continue
+        if not sender_name:
+            sender_name = await sender_name_of(event)
+        runtime = get_runtime()
+        try:
+            runtime.spawn(_run_guard_click(a["id"], chat, message, button, sender_name))
+        except Exception:
+            _guard_release(chat, message.id)
+            raise
+        log.info("防群验证命中 任务=%s 群=%s 消息=%s 按钮=%s", a["name"], chat,
+                 message.id, str(getattr(button, "text", "") or "")[:40])
+        break
+
+
 def _pick_library_poem_pair():
-    """从古诗填空 OCR 的同一份诗库随机抽一联：优先五言/七言，整句无标点、无缺字标记。"""
+    """从古诗填空 OCR 的同一份诗库随机抽一联七言：每句 7 字，整句无标点、无缺字标记。
+
+    部分群要求单条消息至少 6 字，五言每句只有 5 字会被拒；这里只取 14 字的
+    七言联，避免再把五言发进这种群。
+    """
     lines = _poem_load() or []
     if not lines:
         return None
     for _ in range(300):
         line = random.choice(lines)
-        if len(line) not in (10, 14):
+        if len(line) != 14:
             continue
         half = len(line) // 2
         first, second = line[:half], line[half:]
@@ -8128,10 +8321,16 @@ async def _run_poem_group_signin(a):
     box_kw = str(a["btn_text"] or "盲盒").strip() or "盲盒"
     box_emoji = str(a["btn_emoji"] or "🎁").strip()
     box_wait = max(0, min(120, int(a["poem_box_wait"] if "poem_box_wait" in a.keys() else 12)))
+    guard_on = bool(int(a["poem_guard_enabled"] or 0)) if "poem_guard_enabled" in a.keys() else False
+    guard_bot = str((a["poem_guard_bot"] if "poem_guard_bot" in a.keys() else "") or GUARD_DEFAULT_BOT).strip()
+    guard_btn = str((a["poem_guard_btn_text"] if "poem_guard_btn_text" in a.keys() else "") or GUARD_DEFAULT_BTN).strip()
+    guard_emoji = str((a["poem_guard_btn_emoji"] if "poem_guard_btn_emoji" in a.keys() else "") or "").strip()
+    guard_wait = max(0, min(120, int(a["poem_guard_wait"] if "poem_guard_wait" in a.keys() else 12)))
     timeout = max(1, min(300, int(a["result_timeout"] or 30)))
     deadline = time.monotonic() + timeout
     success_text, fail_text, last_text = "", "", ""
     box_message, box_button = None, None
+    guard_message, guard_button = None, None
 
     def own_reply(message):
         return (not getattr(message, "out", False)
@@ -8139,7 +8338,7 @@ async def _run_poem_group_signin(a):
                 and int(getattr(message, "reply_to_msg_id")) in sent_ids)
 
     async def scan_messages(need_success):
-        nonlocal success_text, fail_text, last_text, box_message, box_button
+        nonlocal success_text, fail_text, last_text, box_message, box_button, guard_message, guard_button
         try:
             messages = await get_runtime().client.get_messages(ent, limit=24)
         except errors.FloodWaitError:
@@ -8163,6 +8362,15 @@ async def _run_poem_group_signin(a):
                 button = _poem_box_button(await _message_buttons(message), box_kw, box_emoji)
                 if button is not None:
                     box_message, box_button = message, button
+            if guard_on and guard_message is None:
+                try:
+                    sender = await message.get_sender()
+                except Exception:
+                    sender = getattr(message, "sender", None)
+                if _guard_bot_match(guard_bot, sender):
+                    button = _guard_verify_button(await _message_buttons(message), guard_btn, guard_emoji)
+                    if button is not None:
+                        guard_message, guard_button = message, button
         return False
 
     while time.monotonic() < deadline:
@@ -8173,14 +8381,18 @@ async def _run_poem_group_signin(a):
             break
         await asyncio.sleep(min(0.8, remaining))
 
-    # 签到成功后盲盒可能晚几秒才由另一个 bot 回复我们的诗句；只在额外窗口里继续找。
-    if need_box and box_button is None and not fail_text:
-        box_deadline = time.monotonic() + box_wait
+    # 签到成功后盲盒/群验证可能晚几秒才由另一个 bot 回复我们的消息；在额外窗口里继续找。
+    post_wait = max(box_wait if need_box else 0, guard_wait if guard_on else 0)
+    if ((need_box and box_button is None and not fail_text) or (guard_on and guard_button is None)) and post_wait:
+        post_deadline = time.monotonic() + post_wait
         while True:
             await scan_messages(False)
-            if box_button is not None or time.monotonic() >= box_deadline:
+            if ((not need_box or box_button is not None or fail_text)
+                    and (not guard_on or guard_button is not None)):
                 break
-            await asyncio.sleep(min(0.5, max(0.0, box_deadline - time.monotonic())))
+            if time.monotonic() >= post_deadline:
+                break
+            await asyncio.sleep(min(0.5, max(0.0, post_deadline - time.monotonic())))
 
     box_state, box_popup, box_button_text = "", "", ""
     if need_box and box_button is not None:
@@ -8196,6 +8408,31 @@ async def _run_poem_group_signin(a):
             box_popup = str(error)[:120]
     elif need_box:
         box_state = "not_found"
+
+    guard_state, guard_popup, guard_button_text = "", "", ""
+    if guard_on and guard_button is not None:
+        guard_button_text = str(getattr(guard_button, "text", "") or "")
+        if not _guard_claim(target, guard_message.id, a["id"]):
+            guard_state = "already"
+        else:
+            try:
+                guard_popup, guard_state = await _click_guard_button(guard_button)
+            except errors.FloodWaitError:
+                _guard_release(target, guard_message.id)
+                raise
+            except Exception as error:  # noqa: BLE001
+                _guard_release(target, guard_message.id)
+                guard_state = "failed"
+                guard_popup = str(error)[:120]
+            try:
+                get_account_db().execute(
+                    "UPDATE guard_clicks SET result=?, clicked_at=? WHERE chat_id=? AND message_id=?",
+                    (guard_state, int(time.time()), str(target), int(guard_message.id)))
+                get_account_db().commit()
+            except Exception:
+                pass
+    elif guard_on:
+        guard_state = "not_found"
 
     deleted, delete_errors = [], []
     if success_text:
@@ -8230,6 +8467,8 @@ async def _run_poem_group_signin(a):
               "poem_source": "library",
               "reply": success_text or fail_text or last_text, "points": points,
               "box": box_state, "box_button": box_button_text, "box_reply": box_popup,
+              "guard": guard_state, "guard_bot": guard_bot, "guard_button": guard_button_text,
+              "guard_reply": guard_popup, "poem_guard_wait": guard_wait,
               "deleted_messages": deleted, "delete_errors": delete_errors,
               "command_delay": a["command_delay"], "result_timeout": timeout,
               "poem_box_wait": box_wait}
@@ -8252,11 +8491,18 @@ async def _run_poem_group_signin(a):
         desc += " · 盲盒已被领取/失效"
     elif box_state == "click_failed":
         desc += " · 盲盒点击失败"
+    if guard_state == "success":
+        desc += " · 群验证已点"
+    elif guard_state == "failed":
+        desc += " · 群验证点击失败"
+    elif guard_state == "already":
+        desc += " · 群验证已由别的任务点过"
     detail["note"] = desc
     add_hit("signin", True, chat_id=target, rule_id=-a["id"], grp_name=a["name"],
             content=final, reply=success_text, detail=detail)
     _notify_signin_success(a, desc + " · " + target)
-    log.info("诗词群签到成功 任务=%s 群=%s 积分=%s 盲盒=%s", a["name"], target, points, box_state or "未触发")
+    log.info("诗词群签到成功 任务=%s 群=%s 积分=%s 盲盒=%s 群验证=%s",
+             a["name"], target, points, box_state or "未触发", guard_state or "未触发")
     return True
 
 
@@ -8286,6 +8532,23 @@ def _signin_captcha_source(task):
     if picked:
         return picked
     return {"text"} if _signin_recognition_mode(task) == "text" else {"image"}
+
+
+def _signin_answer_action(task, mode, has_image=False, has_text=False):
+    """验证答案的提交方式：回复文字，或点机器人给出的选项按钮。
+
+    ``signin_image_action`` 原本只服务图片识别；数学/文字验证也复用它，
+    这样旧任务不填新字段时仍然按回复处理，不需要额外迁移。
+    """
+    if mode == "poem":
+        return "click"
+    if mode not in ("captcha", "text", "image") or not (has_image or has_text):
+        return "reply"
+    try:
+        action = str(task["signin_image_action"] or "reply").strip().lower()
+    except (KeyError, IndexError, TypeError):
+        action = "reply"
+    return "click" if action == "click" else "reply"
 
 
 async def run_signin(a):
@@ -8452,8 +8715,7 @@ async def run_signin(a):
                        else "本轮未收到可识别的验证内容")
             return _task_failure(a, message + "；已忽略欢迎图和旧图，未提交识别结果", cmd)
         image_buttons, image_options = [], []
-        image_action = "click" if recognition_mode == "poem" else (
-            str(a["signin_image_action"] or "reply") if (recognition_mode == "image" and img) else "reply")
+        image_action = _signin_answer_action(a, recognition_mode, bool(img), bool(text_question))
         if image_action == "click":
             try:
                 image_buttons = await cap_m.get_buttons() or []
@@ -8463,7 +8725,8 @@ async def run_signin(a):
             if recognition_mode == "poem" and poem_options:
                 image_options = poem_options
             if not image_options:
-                return _task_failure(a, "图片识别未找到可选择的机器人按钮", cmd)
+                kind = "图片识别" if recognition_mode == "image" else "验证题"
+                return _task_failure(a, kind + "未找到可选择的机器人按钮", cmd)
         poem_answers = []
         try:
             if text_question:
@@ -8513,14 +8776,18 @@ async def run_signin(a):
                     result_min_id = max(captcha_min_id, cap_m.id)
                     log.info("签到古诗填空已依次点击: %s", cap_ans)
                 else:
+                    matched = _matched_image_option(cap_ans, image_options)
+                    kind = "图片识别结果" if recognition_mode == "image" else "验证答案"
+                    if not matched:
+                        return _task_failure(a, kind + "「" + cap_ans + "」无法匹配机器人按钮", cmd)
                     image_button = next((button for row in image_buttons for button in row
-                                         if str(getattr(button, "text", "") or "").strip() == cap_ans), None)
+                                         if str(getattr(button, "text", "") or "").strip() == matched), None)
                     if image_button is None:
-                        return _task_failure(a, "图片识别结果无法匹配机器人按钮", cmd)
+                        return _task_failure(a, kind + "「" + cap_ans + "」无法匹配机器人按钮", cmd)
                     await gated("点击按钮", lambda: image_button.click())
-                    image_btn_clicked = cap_ans
+                    image_btn_clicked = matched
                     result_min_id = max(captcha_min_id, cap_m.id)
-                    log.info("签到图片识别已点击选项: %s", cap_ans)
+                    log.info("签到%s已点击选项: %s", "图片识别" if recognition_mode == "image" else "验证答案", matched)
             else:
                 cap_sent = await _send_generated_message(ent, cap_ans)
                 min_id = cap_sent.id
@@ -8552,13 +8819,18 @@ async def run_signin(a):
         except re.error:
             pass
     desc = f"发送: {cmd}"
+    answer_action_label = ""
+    if recognition_mode in ("image", "captcha", "text"):
+        answer_action_label = ("选择答案" if str(a["signin_image_action"] or "reply").strip().lower() == "click"
+                               else "发送答案")
     if a["click_btn"]:
         desc += " + 点按钮"
     if cap_ans:
         cap_label = ("表情顺序" if recognition_mode == "emoji" else "文本验证" if text_question
                      else "验证码" if recognition_mode == "captcha"
                      else "古诗填空" if recognition_mode == "poem"
-                     else "图片选项" if image_btn_clicked else "图片答案")
+                     else "图片选项" if image_btn_clicked and recognition_mode == "image"
+                     else "选项" if image_btn_clicked else "图片答案")
         desc += f" + {cap_label}「{cap_ans}」"
     if points:
         desc += f" · 积分 {points}"
@@ -8580,7 +8852,7 @@ async def run_signin(a):
                     "captcha_message_id": cap_m.id if cap_m is not None else None,
                     "captcha_prompt": (text_question or image_context)[:160] if (text_question or image_context) else str(getattr(cap_m, "raw_text", "") or "")[:160],
                     "recognition_mode": recognition_mode,
-                    "image_action": (a["signin_image_action"] if recognition_mode == "image" else ""),
+                    "image_action": answer_action_label,
                     "image_button": image_btn_clicked,
                     "command_delay": a["command_delay"], "button_delay": a["button_delay"],
                     "refresh_buttons": a["refresh_buttons"], "error": failure_reason,
@@ -9429,6 +9701,18 @@ def _extended_queue(steps):
     return json.loads(json.dumps(steps or [], ensure_ascii=False))
 
 
+_BROWSER_STEP_TYPES = {"wait_cf", "browser_click", "browser_wait_result", "follow_return_url"}
+
+
+def _browser_step_to_cf(step):
+    kind = step["t"]
+    if kind == "browser_click":
+        return {"type": "click", "text": step["text"]}
+    if kind == "browser_wait_result":
+        return {"type": "wait_result", "text": ""}
+    return {"type": kind, "text": ""}
+
+
 def _custom_condition(step, context):
     left = _custom_value(step.get("left", ""), context)
     right = _custom_value(step.get("right", ""), context)
@@ -9513,6 +9797,7 @@ async def _run_custom_extended(a, steps, trigger_context=None):
                         reply_messages[rendered] = previous
             return rendered, entities[rendered], is_source
 
+        kind = ""
         try:
             if intent:
                 dest, entity, _ = await destination(intent["dest"])
@@ -9693,6 +9978,98 @@ async def _run_custom_extended(a, steps, trigger_context=None):
                         sent = await _send_generated_message(send_entity, captcha_text, parse_mode=None)
                         watermarks[send_dest], baselines[send_dest] = sent.id, None
                     log_desc.append("captcha: ok")
+                elif kind == "miniapp_open":
+                    # 打开小程序后，紧跟着的网页步骤属于同一组浏览器会话。
+                    checkpoint("pending", {"kind": "miniapp"}, queue)
+                    group = []
+                    for nxt in queue[1:]:
+                        if nxt.get("t") in {"wait_cf", "browser_click", "browser_wait_result", "follow_return_url"}:
+                            group.append(nxt)
+                        else:
+                            break
+                    runtime = get_runtime()
+                    if runtime.client is None or runtime.tg_state["phase"] != "ready":
+                        raise ValueError("Telegram 尚未就绪，无法打开小程序")
+                    bot = _custom_value(step["bot"], context).strip()
+                    if bot in ("target", "source"):
+                        bot = _custom_value(str(a["target"] or context["trigger"].get("bot") or ""), context).strip()
+                    target = cf_signin.normalize_target({
+                        "name": "%s / 小程序" % a["name"],
+                        "bot": bot,
+                        "start_cmd": _custom_value(step["start_cmd"], context),
+                        "panel_kw": _custom_value(step["panel_kw"], context),
+                        "btn_kw": _custom_value(step["btn_kw"], context),
+                        "btn_chain": _custom_value(step["btn_chain"], context),
+                        "success_kw": _custom_value(step["success_kw"], context),
+                        "steps": [_browser_step_to_cf(item) for item in group],
+                    })
+                    proxy, proxy_label = cf_proxy_for_run(runtime.id)
+                    lines = []
+
+                    def emit_miniapp(message):
+                        text = str(message)[:300]
+                        lines.append(text)
+                        log.info("自定义小程序 %s: %s", a["name"], text)
+
+                    emit_miniapp("开始：%s（出口 %s）" % (target["bot"], proxy_label))
+                    async with _cf_guard():
+                        result = await asyncio.wait_for(
+                            cf_signin.run_target(runtime.client, target, proxy=proxy,
+                                                 shot_dir=str(globals().get("CF_SHOTS") or (BASE / "data" / "cf_shots")),
+                                                 dry=False, log=emit_miniapp),
+                            timeout=step["timeout_ms"] / 1000)
+                    if not result.get("ok"):
+                        reason = str(result.get("text") or (lines[-1] if lines else "") or "未命中成功关键词")
+                        raise ValueError("小程序流程失败：%s" % reason[:180])
+                    context.setdefault("last", {})["text"] = str(result.get("text") or "")
+                    log_desc.append("miniapp_open: ok%s" % ("（%d 个网页步骤）" % len(group) if group else ""))
+                    consumed = 1 + len(group)
+                    queue = queue[consumed:]
+                    executed += consumed
+                    checkpoint("complete" if not queue else "ready", None, queue)
+                    persona_store.event(get_account_db(), "step_done",
+                                        {"step": executed, "kind": "miniapp_open",
+                                         "browser_steps": len(group)})
+                    continue
+                elif kind == "miniapp":
+                    # 旧版合并步骤；新任务请用 miniapp_open + 独立网页步骤。
+                    checkpoint("pending", {"kind": "miniapp"}, queue)
+                    runtime = get_runtime()
+                    if runtime.client is None or runtime.tg_state["phase"] != "ready":
+                        raise ValueError("Telegram 尚未就绪，无法打开小程序")
+                    bot = _custom_value(step["bot"], context).strip()
+                    if bot in ("target", "source"):
+                        bot = _custom_value(str(a["target"] or context["trigger"].get("bot") or ""), context).strip()
+                    target = cf_signin.normalize_target({
+                        "name": "%s / 小程序" % a["name"],
+                        "bot": bot,
+                        "start_cmd": _custom_value(step["start_cmd"], context),
+                        "panel_kw": _custom_value(step["panel_kw"], context),
+                        "btn_kw": _custom_value(step["btn_kw"], context),
+                        "btn_chain": _custom_value(step["btn_chain"], context),
+                        "success_kw": _custom_value(step["success_kw"], context),
+                        "flow": step["flow"],
+                    })
+                    proxy, proxy_label = cf_proxy_for_run(runtime.id)
+                    lines = []
+
+                    def emit_miniapp(message):
+                        text = str(message)[:300]
+                        lines.append(text)
+                        log.info("自定义小程序 %s: %s", a["name"], text)
+
+                    emit_miniapp("开始：%s（出口 %s）" % (target["bot"], proxy_label))
+                    async with _cf_guard():
+                        result = await asyncio.wait_for(
+                            cf_signin.run_target(runtime.client, target, proxy=proxy,
+                                                 shot_dir=str(globals().get("CF_SHOTS") or (BASE / "data" / "cf_shots")),
+                                                 dry=False, log=emit_miniapp),
+                            timeout=step["timeout_ms"] / 1000)
+                    if not result.get("ok"):
+                        reason = str(result.get("text") or (lines[-1] if lines else "") or "未命中成功关键词")
+                        raise ValueError("小程序流程失败：%s" % reason[:180])
+                    context.setdefault("last", {})["text"] = str(result.get("text") or "")
+                    log_desc.append("miniapp: ok")
                 else:
                     raise ValueError("不支持的步骤类型：" + str(kind))
                 queue = queue[1:]
@@ -9703,6 +10080,8 @@ async def _run_custom_extended(a, steps, trigger_context=None):
             checkpoint()
             raise _RetryLater(error.seconds) from error
         except Exception as error:
+            if kind in ("miniapp", "miniapp_open"):
+                checkpoint("ready", None, queue)
             if _telegram_rejected(error):
                 checkpoint()
             ok = False
@@ -12390,12 +12769,12 @@ DEPS_TABLE = [
     ("qrcode", "qrcode[pil]>=7.4", "扫码登录二维码"),
     ("PIL", "qrcode[pil]>=7.4", "二维码图片编码"),
     ("ddddocr", "ddddocr>=1.4.11", "验证码识别"),
-    ("playwright", "playwright>=1.40", "CF 验证签到浏览器"),
+    ("playwright", "playwright>=1.40", "MiniApp 签到浏览器"),
     ("httpx", "httpx>=0.27", "通知与 AI 请求"),
     ("yaml", "PyYAML>=6.0", "配置文件读写"),
     ("cryptography", "cryptography>=42.0", "凭据加密"),
     ("regex", "regex>=2024.0.0", "文本规则匹配"),
-    ("socks", "python-socks[asyncio]>=2.4", "代理出口"),
+    ("python_socks", "python-socks[asyncio]>=2.4", "代理出口"),
 ]
 DEPS_MODULES = {row[0] for row in DEPS_TABLE}
 
@@ -12977,6 +13356,7 @@ async def finish_login(me=None):
     if not runtime.handler_registered:
         runtime.client.add_event_handler(runtime.bind_event(on_group_message, runtime.client), events.NewMessage(incoming=True))
         runtime.client.add_event_handler(runtime.bind_event(on_auto_event, runtime.client), events.NewMessage(incoming=True))
+        runtime.client.add_event_handler(runtime.bind_event(on_guard_event, runtime.client), events.NewMessage(incoming=True))
         runtime.client.add_event_handler(runtime.bind_event(on_cc_event, runtime.client), events.NewMessage(incoming=True))
         runtime.client.add_event_handler(runtime.bind_event(on_link_event, runtime.client), events.NewMessage(incoming=True))
         runtime.client.add_event_handler(runtime.bind_event(on_game_event, runtime.client), events.NewMessage(incoming=True))
@@ -13844,6 +14224,11 @@ class AutoIn(BaseModel):
     signin_poem_mode: int = Field(0, ge=0, le=1)  # 诗词群签到：第一句 command、第二句 reply_text、触发词 keywords
     poem_box_wait: int = Field(12, ge=0, le=120)  # 签到成功后额外等待盲盒消息的秒数
     poem_delete_on_success: int = Field(0, ge=0, le=1)  # 成功签到后删除任务发出的前两句诗词
+    poem_guard_enabled: int = Field(0, ge=0, le=1)  # 诗词签到后顺带处理群验证
+    poem_guard_bot: str = Field(GUARD_DEFAULT_BOT, max_length=40)
+    poem_guard_btn_text: str = Field(GUARD_DEFAULT_BTN, max_length=100)
+    poem_guard_btn_emoji: str = Field("", max_length=20)
+    poem_guard_wait: int = Field(12, ge=0, le=120)
     announcement_kw: str = "定时注册"
     announcement_button: str = "点击注册"
     ai_provider_ids: str = ""        # signin: 逗号分隔 provider id；空=全部启用
@@ -13855,7 +14240,7 @@ class AutoIn(BaseModel):
 
 
 def _valid_auto(body: AutoIn):
-    if body.type not in ("signin", "signin_poem", "scheduled_register", "grabcodes", "redpacket", "custom", "keepalive", "link_register", "button_register", "code_register", "cc_register"):
+    if body.type not in ("signin", "signin_poem", "signin_guard", "scheduled_register", "grabcodes", "redpacket", "custom", "keepalive", "link_register", "button_register", "code_register", "cc_register"):
         raise HTTPException(400, "未知任务类型")
     if not body.name.strip():
         raise HTTPException(400, "请填写任务名称")
@@ -13876,6 +14261,15 @@ def _valid_auto(body: AutoIn):
             raise HTTPException(400, "图标地址无效") from None
         if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.fragment or port == 0 or any(c.isspace() for c in body.icon_url):
             raise HTTPException(400, "图标仅支持不含凭据的 HTTP(S) 图片地址")
+    if body.type == "signin_guard":
+        group = str(body.groups or "").strip()
+        if not re.fullmatch(r"-?[0-9]+", group):
+            raise HTTPException(400, "防群验证必须选择一个监听群")
+        bot = str(body.target or "").strip() or GUARD_DEFAULT_BOT
+        if not re.fullmatch(r"@[A-Za-z][A-Za-z0-9_]{3,31}", bot):
+            raise HTTPException(400, "防群验证机器人用户名不合法，如 @luckyhammer_bot")
+        if not str(body.btn_text or "").strip():
+            raise HTTPException(400, "请填写验证按钮关键词")
     if body.type in ("signin", "signin_poem"):
         if not body.target.strip() or (body.type == "signin" and not body.command.strip()):
             raise HTTPException(400, "签到需要填写目标(@机器人)和命令")
@@ -13885,6 +14279,16 @@ def _valid_auto(body: AutoIn):
             raise HTTPException(400, "签到成功后删除诗词开关只能为 0 或 1")
         if body.poem_box_wait < 0 or body.poem_box_wait > 120:
             raise HTTPException(400, "盲盒额外等待需在 0-120 秒之间")
+        if body.poem_guard_enabled not in (0, 1):
+            raise HTTPException(400, "群验证开关只能为 0 或 1")
+        if body.poem_guard_wait < 0 or body.poem_guard_wait > 120:
+            raise HTTPException(400, "群验证额外等待需在 0-120 秒之间")
+        if body.type == "signin_poem" and body.poem_guard_enabled:
+            guard_bot = str(body.poem_guard_bot or "").strip() or GUARD_DEFAULT_BOT
+            if not re.fullmatch(r"@[A-Za-z][A-Za-z0-9_]{3,31}", guard_bot):
+                raise HTTPException(400, "群验证机器人用户名不合法，如 @luckyhammer_bot")
+            if not str(body.poem_guard_btn_text or "").strip():
+                raise HTTPException(400, "请填写群验证按钮关键词")
         if body.type == "signin_poem":
             body.signin_poem_mode = 1
             body.is_chat = 1
@@ -14050,16 +14454,20 @@ def _valid_auto(body: AutoIn):
 _AUTO_COLS = ("type,name,target,command,win_start,win_end,click_btn,btn_text,btn_emoji,click_times,click_interval,"
               "success_kw,fail_kw,points_pat,is_chat,retries,signin_captcha,"
               "groups,keywords,action,reply_text,poll_interval,custom_steps,custom_trigger,chain_retry,cooldown,cooldown_unlimited,success_window_seconds,enabled,command_delay,button_delay,refresh_buttons,button_mode,popup_success_kw,popup_fail_kw,signin_independent,signin_second_enabled,signin_second_start,signin_second_end,icon_url,result_delay,result_timeout,scheduled_at,history_first,"
-              "link_mode,link_limit,link_wait,existing_kw,success_reply_enabled,success_reply_text,success_reply_delay,announcement_kw,announcement_button,ai_provider_ids,signin_recognition_mode,signin_image_prompt,signin_image_action,signin_captcha_source,keep_window,ai_flock_enabled,ai_flock_minutes,ai_flock_prompt,ai_flock_provider_ids,ai_flock_reaction,ai_flock_context_messages,ai_flock_message_chars,ai_flock_skill_chars,ai_flock_max_tokens,ai_flock_knowledge_chars,ai_flock_knowledge_on_demand,cc_username,cc_email,cc_last_code,signin_poem_mode,poem_box_wait,poem_delete_on_success")
+              "link_mode,link_limit,link_wait,existing_kw,success_reply_enabled,success_reply_text,success_reply_delay,announcement_kw,announcement_button,ai_provider_ids,signin_recognition_mode,signin_image_prompt,signin_image_action,signin_captcha_source,keep_window,ai_flock_enabled,ai_flock_minutes,ai_flock_prompt,ai_flock_provider_ids,ai_flock_reaction,ai_flock_context_messages,ai_flock_message_chars,ai_flock_skill_chars,ai_flock_max_tokens,ai_flock_knowledge_chars,ai_flock_knowledge_on_demand,cc_username,cc_email,cc_last_code,signin_poem_mode,poem_box_wait,poem_delete_on_success,poem_guard_enabled,poem_guard_bot,poem_guard_btn_text,poem_guard_btn_emoji,poem_guard_wait")
 
 
 def _auto_vals(body: AutoIn, extra=None):
     poem = body.type == "signin_poem"
+    guard = body.type == "signin_guard"
+    target = body.target.strip() or (GUARD_DEFAULT_BOT if guard else "")
     success_kw = body.success_kw.strip() or ("签到成功" if poem else "")
     points_pat = body.points_pat.strip() or (r"获得积分\s*(\d+)" if poem else "")
-    btn_text = body.btn_text.strip() or ("盲盒" if poem and body.click_btn else "")
+    btn_text = body.btn_text.strip() or ("验证" if guard else "盲盒" if poem and body.click_btn else "")
+    poem_guard_bot = (body.poem_guard_bot.strip() or GUARD_DEFAULT_BOT) if poem else ""
+    poem_guard_btn = (body.poem_guard_btn_text.strip() or GUARD_DEFAULT_BTN) if poem else ""
     return [
-        body.type, body.name.strip(), body.target.strip(),
+        body.type, body.name.strip(), target,
         (body.command.strip() or "/start") if body.type == "button_register" else body.command.strip(),
         body.win_start.strip(), body.win_end.strip(), body.click_btn,
         btn_text, body.btn_emoji.strip(), body.click_times, body.click_interval,
@@ -14087,6 +14495,9 @@ def _auto_vals(body: AutoIn, extra=None):
         body.ai_flock_knowledge_on_demand,
         body.cc_username.strip(), body.cc_email.strip(), body.cc_last_code.strip(),
         body.signin_poem_mode, body.poem_box_wait, body.poem_delete_on_success,
+        body.poem_guard_enabled if poem else 0, poem_guard_bot,
+        poem_guard_btn, body.poem_guard_btn_emoji.strip() if poem else "",
+        body.poem_guard_wait if poem else 0,
     ] + (extra or [])
 
 
@@ -14238,6 +14649,7 @@ async def delete_auto(aid: int):
     _forget_auto_schedule(aid)
     get_account_db().execute("DELETE FROM automations WHERE id=?", (aid,))
     get_account_db().execute("DELETE FROM registration_events WHERE task_id=?", (aid,))
+    get_account_db().execute("DELETE FROM guard_clicks WHERE task_id=?", (aid,))
     get_account_db().execute("DELETE FROM ai_flock_sessions WHERE source_task_id=?", (aid,))
     get_account_db().commit()
     _delete_link_credential(aid)
@@ -14883,7 +15295,7 @@ async def run_web_signin(wid: int):
     return {"result": result}
 
 
-# ---------------- CF 验证签到（Telegram 小程序 + Cloudflare Turnstile） ----------------
+# ---------------- MiniApp 签到（Telegram 小程序 + 可选 Turnstile） ----------------
 
 CF_SHOTS = DATA / "cf_shots"
 CF_SHOT_RE = re.compile(r"cf-[0-9]{8}-[0-9]{6}-[a-z0-9-]+\.png")
@@ -14914,6 +15326,66 @@ def _cf_last():
     return data if isinstance(data, dict) else {}
 
 
+def cf_proxy_choice():
+    """CF 签到浏览器的出口选择：account=跟随当前出口，direct=本机，其它=节点 id。"""
+    raw = (get_setting("proxy_cf_node", "account") or "account").strip()
+    return raw or "account"
+
+
+def _cf_proxy_label(node):
+    if not node:
+        return "本机 IP（VPS 直连）"
+    return str(node.get("name") or node.get("host") or node.get("id") or "代理节点")[:40]
+
+
+def cf_proxy_for_run(account_id=""):
+    """只给 CF 签到浏览器用的出口；不动全局设置，也不影响 Telegram 和别的任务。"""
+    choice = cf_proxy_choice()
+    if choice == "direct":
+        return None, "本机 IP（VPS 直连）"
+    if choice == "account":
+        node = proxy_for_account(account_id)
+        return node, "跟随当前出口 · " + _cf_proxy_label(node)
+    node = proxy_node_by_id(choice)
+    if node is None:
+        raise ValueError("CF 签到出口节点已失效，请到「设置 → CF验证环境」重新选择")
+    return node, "指定节点 · " + _cf_proxy_label(node)
+
+
+def _cf_proxy_payload():
+    """CF 验证环境顶部选择器：只列出口节点，不回显密码。"""
+    choice = cf_proxy_choice()
+    options = [
+        {"id": "account", "name": "跟随当前出口", "detail": "账号有分配用账号的，否则用全局"},
+        {"id": "direct", "name": "本机 IP", "detail": "VPS 直连，不挂代理"},
+    ]
+    for node in proxy_nodes():
+        options.append({"id": node["id"], "name": node["name"],
+                        "detail": "%s://%s:%s" % (node["type"], node["host"], node["port"])})
+    pro_nodes = proxy_pro_nodes()
+    if pro_nodes:
+        try:
+            pro_running = proxy_pro_running()
+        except Exception:  # noqa: BLE001
+            pro_running = False
+        if pro_running:
+            for node in pro_nodes:
+                if node.get("local_port"):
+                    options.append({"id": "pro:" + node["id"], "name": node["name"],
+                                    "detail": "Pro · 本机 SOCKS5 %s" % node["local_port"]})
+    known = {item["id"] for item in options}
+    valid = choice in known
+    if choice == "account":
+        label = "跟随当前出口（账号优先）"
+    elif choice == "direct":
+        label = "本机 IP（VPS 直连）"
+    elif valid:
+        label = next(item["name"] for item in options if item["id"] == choice)
+    else:
+        label = "已失效的节点，请重新选择"
+    return {"choice": choice, "valid": valid, "label": label, "options": options}
+
+
 def _cf_payload():
     last = {}
     for key, value in _cf_last().items():
@@ -14936,6 +15408,21 @@ def _cf_payload():
 @app.get("/api/cf")
 async def cf_state():
     return _cf_payload()
+
+
+@app.get("/api/cf/proxy")
+async def cf_proxy_state():
+    """CF 验证环境顶部的出口选择器；只作用于 CF 签到浏览器。"""
+    return _cf_proxy_payload()
+
+
+@app.post("/api/cf/proxy")
+async def cf_proxy_save(body: dict):
+    choice = str((body or {}).get("id") or "account").strip()[:40] or "account"
+    if choice not in ("account", "direct") and proxy_node_by_id(choice) is None:
+        raise HTTPException(400, "出口节点不存在或未启动，请重新选择")
+    set_setting("proxy_cf_node", choice)
+    return _cf_proxy_payload()
 
 
 @app.post("/api/cf/targets")
@@ -14984,6 +15471,8 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
     try:
         async with _cf_guard():
             runtime = runtime or get_runtime()
+            job["phase"] = "取小程序地址"
+            job["phase_started"] = int(time.time())
             emit("开始：%s（%s）" % (target.get("name") or target["bot"], target["bot"]))
             emit("使用账号：%s" % ((runtime.tg_state.get("me") or {}).get("username") or runtime.id))
             async with runtime.lifecycle():
@@ -14993,6 +15482,8 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                         timeout=CF_PREPARE_TIMEOUT)
             job["url"] = str(prepared.get("url") or "")
             job["signed"] = bool(prepared.get("signed"))
+            job["phase"] = "准备浏览器"
+            job["phase_started"] = int(time.time())
             if prepared.get("direct"):
                 emit("完成：这个站的签到按钮是回调直签，已直接签到")
                 result = {"ok": True, "text": prepared.get("text") or "已直接签到", "shots": []}
@@ -15001,23 +15492,50 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
                 emit("签名参数：%s" % ("有" if prepared["signed"] else "无"))
                 result = {"ok": True, "text": "", "shots": []}
             else:
-                proxy = proxy_for_account(runtime.id)
+                proxy, proxy_label = cf_proxy_for_run(runtime.id)
+                emit("CF 出口：%s（只作用于本次签到浏览器；其他功能仍按账号/全局出口）" % proxy_label)
+
+                async def refresh_url():
+                    """浏览器重载前重新向 Telegram 取签名地址，旧地址过期时不拿白页硬等。"""
+                    button = prepared.get("button") or {}
+                    link = str(button.get("url") or "")
+                    if not link:
+                        return ""
+                    try:
+                        async with runtime.lifecycle():
+                            fresh, signed = await asyncio.wait_for(
+                                cf_signin._signed_url(runtime.client, target, link, emit), timeout=12)
+                        return fresh if signed else ""
+                    except Exception as error:  # noqa: BLE001
+                        emit("刷新签名地址失败：%s" % type(error).__name__)
+                        return ""
+
                 # 上次被服务端判「请求异常」的站，这轮必须先拿到 cf_clearance 才许点
                 prev = (_cf_last() or {}).get(target_id) or {}
                 if "请求异常" in str(prev.get("text") or ""):
                     target["_need_clearance"] = True
                     emit("上次缺通行证被拒，这次先等 cf_clearance 再点")
                 result = await asyncio.wait_for(
-                    cf_signin.run_browser(prepared["url"], target, proxy, emit, shot_dir=str(CF_SHOTS)),
+                    cf_signin.run_browser(prepared["url"], target, proxy, emit,
+                                           shot_dir=str(CF_SHOTS), state=job,
+                                           refresh_url=refresh_url),
                     timeout=CF_RUN_TIMEOUT)
     except asyncio.TimeoutError:
-        emit("超时：这一步超过 %d 秒，已中止" % CF_RUN_TIMEOUT)
-        result = {"ok": False, "text": "执行超时", "shots": []}
+        phase = str(job.get("phase") or "未知")
+        try:
+            await asyncio.wait_for(cf_signin.capture_timeout(job), timeout=10)
+        except Exception:  # noqa: BLE001
+            pass
+        emit("超时：当前阶段「%s」超过限制，已中止（已用 %d 秒）"
+             % (phase, int(time.time() - int(job.get("started") or time.time()))))
+        result = {"ok": False, "text": "执行超时（卡在%s）" % phase, "shots": []}
     except Exception as error:  # noqa: BLE001
         emit("失败：%s" % str(error))
         result = {"ok": False, "text": str(error)[:300], "shots": []}
     finally:
         shots = [name for name in (result.get("shots") or []) if name]
+        if not shots:
+            shots = [name for name in (job.get("shots") or []) if name]
         job["shots"] = shots
         forced = str(job.pop("forced", "") or "")
         job["text"] = (forced or str(result.get("text") or ""))[:400]
@@ -15029,8 +15547,8 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
             prev = last.get(target_id) or {}
             today = now_local().strftime("%Y-%m-%d")
             tries = int(prev.get("tries") or 0) + 1 if prev.get("day") == today else 1
-            last[target_id] = {"ts": int(time.time()), "ok": bool(result.get("ok")),
-                               "text": str(result.get("text") or "")[:400], "shots": shots,
+            last[target_id] = {"ts": int(time.time()), "ok": bool(job.get("ok")),
+                               "text": str(job.get("text") or "")[:400], "shots": shots,
                                "dry": dry, "day": today, "tries": tries,
                                "steps": job["steps"][-12:]}
             set_setting("cf_last", json.dumps(last, ensure_ascii=False))
@@ -15039,19 +15557,24 @@ async def _cf_run_worker(target, target_id, dry, emit, runtime=None):
             pass
         if not dry:
             def _write_cf_hit():
+                if job.get("hit_written"):
+                    return
                 site = str(target.get("name") or target.get("bot") or "")
                 ok_flag = bool(job.get("ok"))
                 reason = (job.get("text") or "")[:300] or ("已签到" if ok_flag else "未签到成功")
                 me = ((runtime.tg_state.get("me") if runtime else {}) or {})
                 add_hit("signin", ok_flag,
-                        content=("CF 验证签到 · %s · %s" % (site, "成功" if ok_flag else "失败"))[:500],
+                        content=("MiniApp 签到 · %s · %s" % (site, "超时" if forced else ("成功" if ok_flag else "失败")))[:500],
                         reply=reason,
                         grp_name=site[:100],
                         sender=str(me.get("username") or "")[:80],
-                        detail={"task": "CF 验证签到", "bot": target.get("bot"), "site": site,
+                        detail={"task": "MiniApp 签到", "bot": target.get("bot"), "site": site,
                                 "cf": True, "account": getattr(runtime, "id", "") if runtime else "",
+                                "phase": str(job.get("phase") or ""), "forced": bool(forced),
+                                "elapsed": int(time.time() - int(job.get("started") or time.time())),
                                 "shots": shots, "url": str(job.get("url") or "")[:300],
                                 "reason": reason})
+                job["hit_written"] = True
             try:
                 if runtime is not None and not getattr(runtime, "closing", False):
                     with use_runtime(runtime):
@@ -15089,6 +15612,9 @@ def _cf_prune_shots():
 def _cf_force_stop(reason):
     """卡死兜底：结束当前任务、取消后台协程、清掉残留浏览器，别让它占着锁。"""
     job = _cf_run_state()
+    phase = str(job.get("phase") or "未知")
+    elapsed = max(0, int(time.time() - int(job.get("started") or time.time())))
+    reason = "%s（卡在%s，已用 %d 秒）" % (str(reason), phase, elapsed)
     job["forced"] = str(reason)
     if job.get("running"):
         job["running"] = False
@@ -15099,6 +15625,37 @@ def _cf_force_stop(reason):
         steps.append({"t": time.strftime("%H:%M:%S"), "msg": str(reason)[:300]})
         if len(steps) > 400:
             del steps[:100]
+    if not job.get("dry") and not job.get("hit_written"):
+        target = job.get("target") or {}
+        if not target:
+            target = next((item for item in _cf_targets() if item.get("id") == job.get("id")), {})
+        if target:
+            site = str(target.get("name") or target.get("bot") or "")
+            runtime = job.get("runtime")
+            shots = [name for name in (job.get("shots") or []) if name]
+            reason_text = str(job.get("text") or reason)[:300]
+            me = ((runtime.tg_state.get("me") if runtime else {}) or {})
+
+            def _write_forced_hit():
+                add_hit("signin", False,
+                        content=("MiniApp 签到 · %s · 超时" % site)[:500],
+                        reply=reason_text,
+                        grp_name=site[:100],
+                        sender=str(me.get("username") or "")[:80],
+                        detail={"task": "MiniApp 签到", "bot": target.get("bot"), "site": site,
+                                "cf": True, "account": getattr(runtime, "id", "") if runtime else "",
+                                "phase": phase, "forced": True, "elapsed": elapsed,
+                                "shots": shots, "url": str(job.get("url") or "")[:300],
+                                "reason": reason_text, "steps": job.get("steps", [])[-6:]})
+                job["hit_written"] = True
+            try:
+                if runtime is not None and not getattr(runtime, "closing", False):
+                    with use_runtime(runtime):
+                        _write_forced_hit()
+                else:
+                    _write_forced_hit()
+            except Exception as error:  # noqa: BLE001
+                log.warning("CF 签到超时写日志失败：%s", error)
     task = globals().get("_cf_task")
     if task is not None and not task.done():
         try:
@@ -15121,7 +15678,17 @@ async def _cf_watchdog(target_id, task):
         if job.get("id") != target_id or not job.get("running") or task.done():
             return
         if time.monotonic() - started >= CF_HARD_TIMEOUT:
-            _cf_force_stop("超过 %d 秒没结束，判定卡死，已强制收尾" % CF_HARD_TIMEOUT)
+            shot = ""
+            try:
+                shot = await asyncio.wait_for(cf_signin.capture_timeout(job), timeout=10)
+            except Exception:  # noqa: BLE001
+                pass
+            reason = "超过 %d 秒没结束，判定卡死，已强制收尾" % CF_HARD_TIMEOUT
+            if shot:
+                reason += "；已留现场截图"
+            else:
+                reason += "；现场截图没拿到（页面卡死且 Xvfb 抓屏失败）"
+            _cf_force_stop(reason)
             log.warning("CF 签到卡死强制收尾：%s", target_id)
             return
 
@@ -15131,7 +15698,10 @@ def _cf_start(target, dry, runtime=None):
     job = _cf_run_state()
     job.update({"running": True, "id": target["id"], "dry": dry, "ok": None, "steps": [],
                 "text": "", "url": "", "signed": False, "shots": [],
-                "started": int(time.time()), "finished": 0})
+                "started": int(time.time()), "finished": 0,
+                "phase": "取小程序地址", "phase_started": int(time.time()),
+                "timeout_shot": "", "hit_written": False,
+                "target": target, "runtime": runtime})
 
     def emit(message):
         steps = job["steps"]
@@ -15150,7 +15720,10 @@ def _cf_start(target, dry, runtime=None):
     job = _cf_run_state()
     job.update({"running": True, "id": target["id"], "dry": dry, "ok": None, "steps": [],
                 "text": "", "url": "", "signed": False, "shots": [],
-                "started": int(time.time()), "finished": 0})
+                "started": int(time.time()), "finished": 0,
+                "phase": "取小程序地址", "phase_started": int(time.time()),
+                "timeout_shot": "", "hit_written": False,
+                "target": target, "runtime": runtime})
 
     def emit(message):
         steps = job["steps"]
@@ -15183,8 +15756,8 @@ def _cf_mark_skip(target_id, reason):
 CF_RETRY_GAP = 900         # 自动签到失败后 15 分钟再试
 CF_MAX_TRIES = 2           # 一天最多自动试 2 次
 CF_PREPARE_TIMEOUT = 60    # 取小程序地址这一段的上限
-CF_RUN_TIMEOUT = 300       # 单次浏览器流程上限：5 分钟签不下来基本就是签不了
-CF_HARD_TIMEOUT = 300      # 整个任务超过 5 分钟判定卡死，强杀收尾
+CF_RUN_TIMEOUT = 360       # 单次浏览器流程上限：给原生 + Playwright 兜底留足时间
+CF_HARD_TIMEOUT = 450      # 取地址 60 + 浏览器 360 + 30 秒收尾余量，超了才强杀
 CF_QUEUE = {}              # target_id -> 开始排队的时间戳（只用于面板显示，不设额外上限）
 
 
@@ -15327,10 +15900,13 @@ async def cf_env_state():
 
 @app.post("/api/cf/env/install")
 async def cf_env_install(body: dict):
-    """按需安装浏览器环境：不装不影响其他功能，只有 CF 验证签到要用。"""
+    """按需安装浏览器环境：不装不影响其他功能，只有 MiniApp 签到要用。"""
     target = str((body or {}).get("target") or "all").strip().lower()
-    if target not in ("playwright", "chromium", "xvfb", "all"):
+    if target not in ("playwright", "chromium", "xvfb", "fonts", "all"):
         raise HTTPException(400, "安装项不正确")
+    if target in ("chromium", "all") and not cf_signin.chrome_supported():
+        raise HTTPException(400, "当前是 %s 架构，MiniApp 签到只支持 amd64 / arm64；"
+                                 "其他功能不受影响" % cf_signin.arch_name())
     job = _cf_env_job()
     if job["running"]:
         raise HTTPException(409, "已经有一个安装任务在执行")
@@ -15531,7 +16107,7 @@ SETTING_KEYS = ["tz", "log_keep_days", "cooldown", "delay", "ignore_bots", "api_
                 "tg_api_mode", "tg_api_id", "tg_api_hash",
                 "notify_bark", "notify_bt", "notify_bc", "notify_on_success", "notify_on_fail",
                 "notify_digest", "notify_digest_time", "notify_quiet", "notify_quiet_start", "notify_quiet_end",
-                "proxy_nodes", "proxy_active",
+                "proxy_nodes", "proxy_active", "proxy_cf_node",
                 "proxy_pro_kernel", "proxy_pro_nodes", "proxy_subs",
                 "ai_base", "ai_key", "ai_model", "ai_enabled", "ocr_enabled",
                 "flock_enabled", "flock_count", "flock_minutes", "flock_pool", "task_concurrency",
@@ -15550,7 +16126,7 @@ DEFAULTS = {"cooldown": "20", "delay": "1.0 3.0", "ignore_bots": "1", "theme": "
             "auto_backup_last_file": "",
             "notify_digest": "0", "notify_digest_time": "22:00",
             "notify_quiet": "0", "notify_quiet_start": "23:30", "notify_quiet_end": "07:30",
-            "proxy_nodes": "[]", "proxy_active": "",
+            "proxy_nodes": "[]", "proxy_active": "", "proxy_cf_node": "account",
             "proxy_pro_kernel": "xray", "proxy_pro_nodes": "[]", "proxy_subs": "[]"}
 
 
@@ -15871,11 +16447,19 @@ async def save_proxy_pro_nodes(body: dict):
     if len(incoming) > 20:
         raise HTTPException(400, "Pro 节点最多 20 个")
     nodes, seen, ports = [], set(), set()
+    # 面板列表不返回 link（避免把完整订阅链接送到浏览器），再次保存时按 id 从服务端补回，
+    # 否则已有节点会被当成「链接为空」，导致新节点也加不进去。
+    old_links = {n["id"]: n["link"] for n in proxy_pro_nodes()}
     for index, item in enumerate(incoming, 1):
         if not isinstance(item, dict):
             raise HTTPException(400, "第 %d 个节点格式不对" % index)
+        node_id = str(item.get("id") or "").strip()[:32] or "p" + secrets.token_hex(5)
+        if node_id in seen:
+            raise HTTPException(400, "节点 ID 重复")
+        seen.add(node_id)
+        link = str(item.get("link") or "").strip() or old_links.get(node_id, "")
         try:
-            parsed = proxy_kernel.parse_link(item.get("link") or "")
+            parsed = proxy_kernel.parse_link(link)
         except ValueError as error:
             raise HTTPException(400, "第 %d 个节点：%s" % (index, error)) from None
         flavor = proxy_pro_kernel()
@@ -15885,17 +16469,13 @@ async def save_proxy_pro_nodes(body: dict):
             raise HTTPException(400, "第 %d 个节点：%s 要 %s 内核才跑，先在上方把内核切过去再加" % (
                 index, proxy_kernel.PROTOCOL_TITLES.get(parsed["protocol"], parsed["protocol"]),
                 " / ".join(proxy_kernel.KERNEL_META[k]["title"] for k in proxy_kernel.protocol_kernels(parsed["protocol"]))))
-        node_id = str(item.get("id") or "").strip()[:32] or "p" + secrets.token_hex(5)
-        if node_id in seen:
-            raise HTTPException(400, "节点 ID 重复")
-        seen.add(node_id)
         port = int(item.get("local_port") or 0)
         if port and (port in ports or not proxy_kernel._port_free(port)):
             port = 0
         if port:
             ports.add(port)
         parsed.update(id=node_id, name=str(item.get("name") or parsed["name"])[:40] or parsed["name"],
-                      local_port=port, link=str(item.get("link") or ""))
+                      local_port=port, link=link)
         nodes.append(parsed)
     try:
         proxy_kernel.allocate_ports(nodes)
@@ -17822,7 +18402,8 @@ def _health_ack_key(row, status=None):
 
 
 def _dashboard_type_label(task_type):
-    labels = {"signin": "签到", "signin_poem": "古诗签到", "scheduled_register": "定时抢注",
+    labels = {"signin": "签到", "signin_poem": "古诗签到", "signin_guard": "防群验证",
+              "scheduled_register": "定时抢注",
               "link_register": "链接抢注", "button_register": "按钮开注", "code_register": "兑换码",
               "grabcodes": "抢注监控", "redpacket": "红包", "custom": "自定义",
               "keepalive": "群聊保号", "emby": "观看保活", "web_signin": "网页签到",
@@ -18195,11 +18776,45 @@ async def export_logs(kind: str = "", q: str = ""):
 
 
 # ---------- 前端 ----------
+_MOBILE_UA_RE = re.compile(r"Mobile|Android|iPhone|iPod|Windows Phone|HarmonyOS", re.I)
+
+
+def _desktop_css_href() -> str:
+    """样式地址带版本号，升级后不会被 CDN 或浏览器旧缓存卡住。"""
+    try:
+        version = (BASE / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        version = ""
+    return "/desktop.css" + (f"?v={version}" if version else "")
+
+
+def _wants_desktop_ui(request: Request) -> bool:
+    """桌面端才下发工作台皮肤；手机和平板继续用原来的底部导航。"""
+    if str(request.headers.get("sec-ch-ua-mobile") or "").strip() == "?1":
+        return False
+    ua = str(request.headers.get("user-agent") or "")
+    if not ua:
+        return False
+    return not _MOBILE_UA_RE.search(ua)
+
+
 @app.get("/")
-async def index():
+async def index(request: Request):
     # 面板是单文件前端，缓存住旧 HTML 会让新功能"看不见"，必须每次都向服务端确认。
-    return FileResponse(BASE / "web" / "index.html",
-                        headers={"Cache-Control": "no-cache, must-revalidate", "Pragma": "no-cache"})
+    html = (BASE / "web" / "index.html").read_text(encoding="utf-8")
+    if _wants_desktop_ui(request):
+        link = f'  <link rel="stylesheet" href="{_desktop_css_href()}">\n</head>'
+        html = html.replace("</head>", link, 1)
+    return HTMLResponse(html, headers={
+        "Cache-Control": "no-cache, must-revalidate", "Pragma": "no-cache",
+        "Vary": "User-Agent, Sec-CH-UA-Mobile"})
+
+
+@app.get("/desktop.css")
+async def desktop_css():
+    """桌面工作台样式单独下发，手机端不加载。"""
+    return FileResponse(BASE / "web" / "desktop.css", media_type="text/css",
+                        headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
 # ---------------- 在线更新 ----------------
@@ -18964,6 +19579,12 @@ async def import_machine_backup(request: Request):
 
 
 def _restart_for_migration(restore_id):
+    if updater.container_mode():
+        try:
+            updater.restart_service()
+        except Exception:
+            log.warning("Docker 恢复后的容器重启失败", exc_info=True)
+        return
     subprocess.Popen([shutil.which("systemd-run"), "--unit=tg-persona-migration-" + restore_id[:12],
                       "--collect", "--property=Type=oneshot", shutil.which("systemctl"), "restart", updater.SERVICE],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -18978,7 +19599,9 @@ async def apply_machine_backup(body: dict):
     stage = _migration_stages.pop(restore_id, None)
     if stage is None:
         raise HTTPException(404, "迁移预览已失效，请重新上传")
-    if _migration_busy() or _migration_lock.locked() or not shutil.which("systemctl") or not shutil.which("systemd-run"):
+    supported_restart = updater.container_mode() or (
+        bool(shutil.which("systemctl")) and bool(shutil.which("systemd-run")))
+    if _migration_busy() or _migration_lock.locked() or not supported_restart:
         _migration_stages[restore_id] = stage
         raise HTTPException(409, "有任务正在运行，或当前部署不支持自动重启")
     try:

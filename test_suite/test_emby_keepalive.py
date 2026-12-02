@@ -25,8 +25,10 @@ class FakeEmby:
     """把 httpx 请求转到内存假站点，同时记录请求序列"""
 
     def __init__(self, stream_status=206, login_ok=True, cached_token_valid=True,
-                 play_session="ps-1", size=900 * 1024 * 1024, bitrate=8 * 1000 * 1000):
+                 play_session="ps-1", size=900 * 1024 * 1024, bitrate=8 * 1000 * 1000,
+                 items=None, media_sources=None, fail_sources=None):
         self.requests = []
+        self.bodies = []
         self.stream_status = stream_status
         self.login_ok = login_ok
         self.cached_token_valid = cached_token_valid
@@ -34,6 +36,12 @@ class FakeEmby:
         self.size = size
         self.bitrate = bitrate
         self.content = b"x" * (2 * 1024 * 1024)
+        self.items = items if items is not None else [
+            {"Id": "i1", "Name": "示例剧集", "RunTimeTicks": 30 * 60 * 10000000}]
+        self.media_sources = media_sources if media_sources is not None else [{
+            "Id": "ms1", "Name": "1080p", "Size": self.size,
+            "MediaStreams": [{"Type": "Video", "BitRate": self.bitrate}],}]
+        self.fail_sources = set(fail_sources or ())
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -41,6 +49,7 @@ class FakeEmby:
         body = b""
         if request.content:
             body = request.content
+            self.bodies.append((path, body.decode(errors="replace")))
         if path == "/emby/System/Info/Public":
             return httpx.Response(200, json={"ProductName": "Emby"})
         if path == "/emby/System/Info":
@@ -55,17 +64,15 @@ class FakeEmby:
         if path == "/emby/Users":
             return httpx.Response(200, json=[{"Id": "u1", "Name": "test"}])
         if path == "/emby/Items":
-            return httpx.Response(200, json={"Items": [{
-                "Id": "i1", "Name": "示例剧集", "RunTimeTicks": 30 * 60 * 10000000}]})
+            return httpx.Response(200, json={"Items": self.items})
         if path.endswith("/PlaybackInfo"):
             return httpx.Response(200, json={
                 "PlaySessionId": self.play_session,
-                "MediaSources": [{
-                    "Id": "ms1", "Name": "1080p", "Size": self.size,
-                    "MediaStreams": [{"Type": "Video", "BitRate": self.bitrate}],}]})
+                "MediaSources": self.media_sources})
         if "/Videos/" in path and path.endswith("/stream"):
-            if self.stream_status not in (200, 206):
-                return httpx.Response(self.stream_status)
+            source_id = request.url.params.get("MediaSourceId") or "ms1"
+            if self.stream_status not in (200, 206) or source_id in self.fail_sources:
+                return httpx.Response(404 if source_id in self.fail_sources else self.stream_status)
             return httpx.Response(206, content=self.content,
                                   headers={"Content-Range": "bytes 0-1/999"})
         if path == "/emby/Sessions/Playing":
@@ -182,6 +189,197 @@ class RhythmTests(unittest.TestCase):
         self.assertGreater(len(hours), 6)
 
 
+class DurationTests(unittest.TestCase):
+    def test_global_config_has_no_cap_or_duration(self):
+        db = make_db()
+        cfg = ka.get_config(db)
+        for key in ("cap_mb", "duration_mode", "dur_min_sec", "dur_max_sec",
+                    "quota_days", "quota_minutes"):
+            self.assertNotIn(key, cfg)
+        # 老客户端仍传这些字段也不会写进全局
+        ka.save_config(db, {"cap_mb": 1024, "duration_mode": "quota",
+                            "quota_days": 21})
+        cfg = ka.get_config(db)
+        for key in ("cap_mb", "duration_mode", "quota_days"):
+            self.assertNotIn(key, cfg)
+
+    def test_duration_is_per_account(self):
+        db = make_db()
+        first = account_row(db, name="任务A", duration_mode="range",
+                            dur_min_sec=600, dur_max_sec=900)
+        second = account_row(db, name="任务B", duration_mode="quota", quota_days=21,
+                             quota_minutes=20)
+        third = account_row(db, name="任务C")
+        a = ka.account_duration(first)
+        self.assertEqual((a["mode"], a["dur_min_sec"], a["dur_max_sec"]),
+                         ("range", 600, 900))
+        b = ka.account_duration(second)
+        self.assertEqual((b["mode"], b["quota_days"], b["quota_minutes"]), ("quota", 21, 20))
+        c = ka.account_duration(third)
+        self.assertEqual((c["mode"], c["dur_min_sec"], c["dur_max_sec"]), ("bytes", 180, 300))
+        # 反着填自动对调；越界收紧
+        ka.update_account(db, first["id"], {"dur_min_sec": 3000, "dur_max_sec": 60})
+        fixed = ka.account_duration(ka.get_account(db, first["id"]))
+        self.assertLessEqual(fixed["dur_min_sec"], fixed["dur_max_sec"])
+        listed = {a["name"]: a for a in ka.list_accounts(db)}
+        self.assertEqual(listed["任务B"]["duration_mode"], "quota")
+        self.assertEqual(listed["任务B"]["duration"]["quota_days"], 21)
+        self.assertEqual(listed["任务A"]["duration_mode"], "range")
+
+    def test_target_never_exceeds_runtime(self):
+        cfg = {"dur_min_sec": 600, "dur_max_sec": 900, "quota_minutes": 20}
+        # 16 分钟的片，目标 10~15 分钟也只能看满 16 分钟以内
+        sec = ka.target_play_sec("range", cfg, 16 * 60, 8 * 1000 * 1000, 1024 ** 3)
+        self.assertLessEqual(sec, int(16 * 60 * 0.97))
+        # 时长任务剩余 20 分钟，片只有 3 分钟
+        sec = ka.target_play_sec("quota", cfg, 180, 8 * 1000 * 1000, 1024 ** 3,
+                                 remaining_sec=1200)
+        self.assertLessEqual(sec, 174)
+        self.assertGreater(sec, 100)
+
+    def test_target_by_bytes_and_cap(self):
+        # 8Mbps、400MB ≈ 400 秒
+        sec = ka.target_play_sec("bytes", {}, 3600, 8 * 1000 * 1000, 400 * 1024 * 1024)
+        self.assertTrue(380 <= sec <= 420, sec)
+        # 码率未知时给一个保守值，不超过片长
+        sec = ka.target_play_sec("bytes", {}, 120, 0, 400 * 1024 * 1024)
+        self.assertEqual(sec, 116)
+
+    def test_quota_progress_window(self):
+        db = make_db()
+        account = account_row(db)
+        now = int(time.time())
+        rows = [(account["id"], 1, "ok", 600, now - 3600),
+                (account["id"], 1, "ok", 300, now - 86400 * 3),
+                (account["id"], 1, "ok", 999, now - 86400 * 20),   # 窗口外
+                (account["id"], 0, "fail", 500, now - 600)]        # 失败不算
+        for acc, ok, msg, sec, ts in rows:
+            db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                       "VALUES(?,?,?,?,?,?,?,?)", (acc, ok, msg, "片", sec, 0, "[]", ts))
+        db.commit()
+        q = ka.quota_progress(db, account["id"], 14, 20)
+        self.assertEqual(q["days"], 14)
+        self.assertEqual(q["target_sec"], 1200)
+        self.assertEqual(q["watched_sec"], 900)
+        self.assertEqual(q["remaining_sec"], 300)
+        self.assertEqual(q["runs"], 2)
+        self.assertEqual(q["pct"], 75)
+
+    def test_cap_is_per_account(self):
+        db = make_db()
+        big = account_row(db, name="大流量", stream_cap_mb=1024)
+        small = account_row(db, name="小流量", stream_cap_mb=300)
+        self.assertEqual(ka.effective_cap_mb(big), 1024)
+        self.assertEqual(ka.effective_cap_mb(small), 300)
+        listed = {a["name"]: a for a in ka.list_accounts(db)}
+        self.assertEqual(listed["大流量"]["cap_mb_effective"], 1024)
+        self.assertEqual(listed["小流量"]["cap_mb_effective"], 300)
+        self.assertIn("quota", listed["大流量"])
+        # 空值 / 0 落到默认 400，不再有“跟随全局”
+        ka.update_account(db, small["id"], {"stream_cap_mb": 0})
+        self.assertEqual(ka.effective_cap_mb(ka.get_account(db, small["id"])), 400)
+
+    def test_old_global_config_migrates_into_each_account_once(self):
+        db = make_db()
+        account = account_row(db)
+        db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('emby_ka_config',?)",
+                   ('{"cap_mb": 1024, "duration_mode": "quota", "quota_days": 21, '
+                    '"quota_minutes": 30}',))
+        db.execute("UPDATE emby_accounts SET stream_cap_mb=0, duration_mode='', "
+                   "dur_min_sec=0, dur_max_sec=0, quota_days=0, quota_minutes=0 WHERE id=?",
+                   (account["id"],))
+        db.execute("DELETE FROM settings WHERE key='emby_per_task_v1'")
+        db.commit()
+        ka.init_schema(db)
+        row = ka.get_account(db, account["id"])
+        self.assertEqual(row["stream_cap_mb"], 1024)
+        self.assertEqual(row["duration_mode"], "quota")
+        self.assertEqual(row["quota_days"], 21)
+        self.assertEqual(row["quota_minutes"], 30)
+        # 迁移只跑一次，之后用户改成什么就保持什么
+        ka.update_account(db, account["id"], {"stream_cap_mb": 500, "quota_days": 7})
+        ka.init_schema(db)
+        row = ka.get_account(db, account["id"])
+        self.assertEqual(row["stream_cap_mb"], 500)
+        self.assertEqual(row["quota_days"], 7)
+
+
+class QuotaRunTests(unittest.IsolatedAsyncioTestCase):
+    """quota 模式：一部片不够长就换下一部，直到凑够周期目标。"""
+
+    def setUp(self):
+        self.db = make_db()
+        self.fake = FakeEmby(items=[
+            {"Id": "i1", "Name": "短片", "RunTimeTicks": 120 * 10000000},
+            {"Id": "i2", "Name": "长片", "RunTimeTicks": 3600 * 10000000}])
+
+    async def _run(self, account):
+        with patch.object(ka.httpx, "AsyncClient", self.fake.factory), \
+             patch.object(ka, "HEARTBEAT_SEC", 0.005), \
+             patch.object(ka, "CLEAN_DELAY_SEC", 0), \
+             patch.object(ka, "SEGMENT_MB", 1), \
+             patch.object(ka, "STALL_RANGE", (0, 0)):
+            return await ka.run_keepalive(self.db, account, key="test")
+
+    async def test_quota_switches_to_next_item_when_short(self):
+        account = account_row(self.db, duration_mode="quota", quota_days=21,
+                              quota_minutes=5, stream_cap_mb=1024)
+        with patch.object(ka.random, "choice", side_effect=lambda seq: seq[0]):
+            result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        # 目标 300 秒：短片 2 分钟(≤116s) 不够，必须换片
+        self.assertGreaterEqual(result["play_sec"], 250)
+        self.assertLessEqual(result["play_sec"], 300)
+        names = [s["name"] for s in result["steps"]]
+        self.assertIn("继续看下一部", names)
+        self.assertIn("观看时长任务", names)
+        self.assertIn("21 天累计", result["msg"])
+
+    async def test_quota_skips_when_goal_reached(self):
+        account = account_row(self.db, duration_mode="quota", quota_days=7,
+                              quota_minutes=20, stream_cap_mb=1024)
+        self.db.execute("INSERT INTO emby_runs(account_id,ok,msg,item,play_sec,bytes,steps_json,finished_at) "
+                        "VALUES(?,?,?,?,?,?,?,?)",
+                        (account["id"], 1, "ok", "片", 20 * 60, 0, "[]", int(time.time()) - 3600))
+        self.db.commit()
+        account = ka.get_account(self.db, account["id"])
+        result = await self._run(account)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["play_sec"], 0)
+        self.assertIn("已达标", result["msg"])
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertNotIn("/emby/Sessions/Playing", paths)
+
+    async def test_single_run_still_capped_by_runtime(self):
+        account = account_row(self.db, duration_mode="range", dur_min_sec=600,
+                              dur_max_sec=900, stream_cap_mb=1024)
+        with patch.object(ka.random, "choice", side_effect=lambda seq: seq[0]):
+            result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        # 短片 120 秒，观看时长不能超过片长
+        self.assertLessEqual(result["play_sec"], 120)
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertEqual(paths.count("/emby/Sessions/Playing"), 1)
+
+
+class PlaybackInfoTests(unittest.IsolatedAsyncioTestCase):
+    async def test_returns_all_sources_in_order(self):
+        data = {"PlaySessionId": "ps-1", "MediaSources": [
+            {"Id": "ms1", "Name": "1080p", "Size": 900,
+             "MediaStreams": [{"Type": "Video", "BitRate": 8000000}]},
+            {"Id": "ms2", "Name": "720p", "Size": 400,
+             "MediaStreams": [{"Type": "Video", "BitRate": 4000000}]},
+        ]}
+        with patch.object(ka, "_json_call", AsyncMock(return_value={"data": data})):
+            info = await ka._playback_info(None, "https://emby.example.com", {}, "tok",
+                                           "u1", "i1", {"device_id": "d"})
+        self.assertEqual([s["media_source_id"] for s in info["sources"]], ["ms1", "ms2"])
+        self.assertEqual([s["name"] for s in info["sources"]], ["1080p", "720p"])
+        self.assertEqual(info["sources"][1]["bitrate"], 4000000)
+        self.assertEqual(info["media_source_id"], "ms1")
+        self.assertEqual(info["bitrate"], 8000000)
+
+
 class RunTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.db = make_db()
@@ -232,6 +430,60 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["reason"], "not_playable")
         paths = [p for _m, p, _q in self.fake.requests]
         self.assertNotIn("/emby/Sessions/Playing", paths)
+
+    async def test_falls_back_to_next_media_source(self):
+        account = account_row(self.db)
+        self.fake.media_sources = [
+            {"Id": "ms1", "Name": "1080p", "Size": 900 * 1024 * 1024,
+             "MediaStreams": [{"Type": "Video", "BitRate": 8 * 1000 * 1000}]},
+            {"Id": "ms2", "Name": "720p", "Size": 400 * 1024 * 1024,
+             "MediaStreams": [{"Type": "Video", "BitRate": 4 * 1000 * 1000}]},
+        ]
+        self.fake.fail_sources = {"ms1"}
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        names = [s["name"] for s in result["steps"]]
+        self.assertIn("切换媒体源", names)
+        self.assertTrue(any("备用源" in s["detail"] for s in result["steps"]))
+        playing = [json.loads(body) for path, body in self.fake.bodies
+                   if path == "/emby/Sessions/Playing"]
+        self.assertEqual(len(playing), 1)
+        self.assertEqual(playing[0]["MediaSourceId"], "ms2")
+        progress = [json.loads(body) for path, body in self.fake.bodies
+                    if path == "/emby/Sessions/Playing/Progress"]
+        self.assertTrue(progress)
+        self.assertTrue(all(body["MediaSourceId"] == "ms2" for body in progress))
+
+    async def test_uses_first_source_when_all_sources_play(self):
+        account = account_row(self.db)
+        self.fake.media_sources = [
+            {"Id": "ms1", "Name": "1080p", "Size": 900 * 1024 * 1024,
+             "MediaStreams": [{"Type": "Video", "BitRate": 8 * 1000 * 1000}]},
+            {"Id": "ms2", "Name": "720p", "Size": 400 * 1024 * 1024,
+             "MediaStreams": [{"Type": "Video", "BitRate": 4 * 1000 * 1000}]},
+        ]
+        result = await self._run(account)
+        self.assertTrue(result["ok"], result["msg"])
+        self.assertNotIn("切换媒体源", [s["name"] for s in result["steps"]])
+        playing = [json.loads(body) for path, body in self.fake.bodies
+                   if path == "/emby/Sessions/Playing"]
+        self.assertEqual(playing[0]["MediaSourceId"], "ms1")
+
+    async def test_all_media_sources_unplayable_does_not_report_session(self):
+        account = account_row(self.db)
+        self.fake.media_sources = [
+            {"Id": "ms1", "Name": "1080p", "Size": 900 * 1024 * 1024},
+            {"Id": "ms2", "Name": "720p", "Size": 400 * 1024 * 1024},
+        ]
+        self.fake.fail_sources = {"ms1", "ms2"}
+        result = await self._run(account)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "not_playable")
+        failed = [s for s in result["steps"] if s["name"] == "视频加载中"]
+        self.assertTrue(failed and "所有媒体源" in failed[-1]["detail"])
+        paths = [p for _m, p, _q in self.fake.requests]
+        self.assertNotIn("/emby/Sessions/Playing", paths)
+        self.assertEqual([s["name"] for s in result["steps"]].count("切换媒体源"), 1)
 
     async def test_clean_disabled_skips_userdata(self):
         account = account_row(self.db, clean_userdata=0)

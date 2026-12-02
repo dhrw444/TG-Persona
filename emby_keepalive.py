@@ -4,8 +4,8 @@
 
 从反代项目里剥离出来的「自动保活」逻辑，落进 TG Persona：
 - 身份层：固定 Client / Device / Version / UA / DeviceId，一台设备长期不变（防止刷爆 Emby 设备数）
-- 播放链路：探活 → 登录（token 缓存复用）→ 取片 → PlaybackInfo → 首段拉流校验 →
-  起播 → 10 秒心跳（前 1~2 跳起播缓冲、1~2 次快进）→ 停止 → 延迟清观看记录
+- 播放链路：探活 → 登录（token 缓存复用）→ 取片 → PlaybackInfo（多源按序校验）→
+  首段拉流校验 → 起播 → 10 秒心跳（前 1~2 跳起播缓冲、1~2 次快进）→ 停止 → 延迟清观看记录
 - 调度：队列 + 并发上限 + 失败不消耗间隔（默认 4 小时后重试）+ 连续 4 次失败熔断 12 小时
 - 自愈：进程重启时把残留的“正在播放”会话补发 Stopped 并清记录
 
@@ -56,13 +56,23 @@ BUILTIN_TEMPLATES = [
 ]
 WEB_CLIENTS = ("emby web", "emby theater", "emby for web", "web", "theater")
 
+# 拉流上限与观看时长都是「每个任务自己的事」，这里只留全局调度参数。
 DEFAULT_CONFIG = {
     "concurrency": 1,
     "retry_hours": 4,
-    "cap_mb": 400,
     "notify_mode": "all",           # all | fail | off
     "default_profile": dict(BUILTIN_PROFILE),
 }
+ACCOUNT_DEFAULTS = {
+    "stream_cap_mb": 400,           # 每个任务自己的拉流上限（20~1024MB）
+    "duration_mode": "bytes",       # bytes 按流量 | range 按时长范围 | quota 累计时长任务
+    "dur_min_sec": 180,
+    "dur_max_sec": 300,
+    "quota_days": 14,
+    "quota_minutes": 20,
+}
+
+DURATION_MODES = ("bytes", "range", "quota")
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS emby_templates (
@@ -83,6 +93,9 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     mode TEXT NOT NULL DEFAULT 'play', enabled INTEGER NOT NULL DEFAULT 1,
     interval_days REAL NOT NULL DEFAULT 3, stream_cap_mb INTEGER NOT NULL DEFAULT 400,
     clean_userdata INTEGER NOT NULL DEFAULT 1, notify_mode TEXT NOT NULL DEFAULT 'all',
+    duration_mode TEXT NOT NULL DEFAULT 'bytes', dur_min_sec INTEGER NOT NULL DEFAULT 180,
+    dur_max_sec INTEGER NOT NULL DEFAULT 300, quota_days INTEGER NOT NULL DEFAULT 14,
+    quota_minutes INTEGER NOT NULL DEFAULT 20,
     next_run_at INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0,
     fail_count INTEGER NOT NULL DEFAULT 0, circuit_until INTEGER NOT NULL DEFAULT 0,
     last_run_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '',
@@ -115,6 +128,59 @@ _ADVANCING: set = set()
 
 
 # ---------------------------------------------------------------- 基础工具
+_ACCOUNT_DURATION_COLS = (
+    ("duration_mode", "TEXT NOT NULL DEFAULT 'bytes'"),
+    ("dur_min_sec", "INTEGER NOT NULL DEFAULT 180"),
+    ("dur_max_sec", "INTEGER NOT NULL DEFAULT 300"),
+    ("quota_days", "INTEGER NOT NULL DEFAULT 14"),
+    ("quota_minutes", "INTEGER NOT NULL DEFAULT 20"),
+)
+
+
+def _ensure_account_duration_cols(db) -> None:
+    """老库补列：0 / 空串表示沿用全局默认，不改变老账号既有行为。"""
+    try:
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_accounts)").fetchall()}
+        for name, decl in _ACCOUNT_DURATION_COLS:
+            if name not in have:
+                db.execute("ALTER TABLE emby_accounts ADD COLUMN %s %s" % (name, decl))
+        db.commit()
+    except Exception:
+        log.warning("观看时长字段迁移失败", exc_info=True)
+
+
+def _migrate_per_task_config(db) -> None:
+    """1.44.0 起拉流上限与观看时长只存在账号上：把老版本存在全局的值一次性灌到每个任务。"""
+    try:
+        row = db.execute("SELECT value FROM settings WHERE key='emby_per_task_v1'").fetchone()
+        if row:
+            return
+        old = {}
+        old_row = db.execute("SELECT value FROM settings WHERE key='emby_ka_config'").fetchone()
+        if old_row and old_row["value"]:
+            try:
+                old = json.loads(old_row["value"]) or {}
+            except ValueError:
+                old = {}
+        mode = old.get("duration_mode")
+        if mode not in DURATION_MODES:
+            mode = ACCOUNT_DEFAULTS["duration_mode"]
+        lo = max(30, min(7200, _as_int(old.get("dur_min_sec"), ACCOUNT_DEFAULTS["dur_min_sec"])))
+        hi = max(lo, min(7200, _as_int(old.get("dur_max_sec"), ACCOUNT_DEFAULTS["dur_max_sec"])))
+        days = max(1, min(90, _as_int(old.get("quota_days"), ACCOUNT_DEFAULTS["quota_days"])))
+        minutes = max(1, min(600, _as_int(old.get("quota_minutes"),
+                                           ACCOUNT_DEFAULTS["quota_minutes"])))
+        cap = max(20, min(1024, _as_int(old.get("cap_mb"), ACCOUNT_DEFAULTS["stream_cap_mb"])))
+        # 时长字段全部由全局值接管；只有 0（旧的“跟随全局”）才改写拉流上限
+        db.execute("UPDATE emby_accounts SET duration_mode=?, dur_min_sec=?, dur_max_sec=?, "
+                   "quota_days=?, quota_minutes=?", (mode, lo, hi, days, minutes))
+        db.execute("UPDATE emby_accounts SET stream_cap_mb=? WHERE stream_cap_mb<=0", (cap,))
+        db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('emby_per_task_v1','1')")
+        db.commit()
+    except Exception:
+        log.warning("单任务配置迁移失败", exc_info=True)
+
+
 def _now() -> int:
     return int(time.time())
 
@@ -126,6 +192,8 @@ def new_device_id() -> str:
 def init_schema(db) -> None:
     """建表 + 播种内置身份模板（幂等，不覆盖用户改过的自定义模板）"""
     db.executescript(SCHEMA_SQL)
+    _ensure_account_duration_cols(db)
+    _migrate_per_task_config(db)
     for key, name, client, version, device, ua in BUILTIN_TEMPLATES:
         db.execute(
             "INSERT OR IGNORE INTO emby_templates(key,name,client,version,device,ua,device_id,builtin) "
@@ -304,6 +372,59 @@ def cap_bytes(size_bytes: int, bit_rate: int, play_sec: int, cap_mb: int = 400) 
     return min(cap, hard)
 
 
+def effective_cap_mb(account: dict) -> int:
+    """每个任务自己的拉流上限，20~1024MB，不再跟随全局。"""
+    raw = _as_int(account.get("stream_cap_mb"), 0)
+    if raw <= 0:
+        raw = ACCOUNT_DEFAULTS["stream_cap_mb"]
+    return max(20, min(1024, raw))
+
+
+def duration_mode_label(mode: str) -> str:
+    return {"range": "按时长范围", "quota": "观看时长任务"}.get(mode, "按流量上限")
+
+
+def target_play_sec(mode: str, dur: dict, runtime_sec: int, bit_rate: int,
+                    cap_total: int, remaining_sec=None) -> int:
+    """本次观看目标秒数：先按模式取期望值，再被片长和拉流上限压住，绝不超过片长。"""
+    runtime = max(0, _as_int(runtime_sec))
+    mode = mode if mode in DURATION_MODES else "bytes"
+    if mode == "range":
+        lo = max(30, _as_int(dur.get("dur_min_sec"), 180))
+        hi = max(lo, _as_int(dur.get("dur_max_sec"), 300))
+        want = random.randint(lo, hi)
+    elif mode == "quota":
+        want = _as_int(remaining_sec, 0) or _as_int(dur.get("quota_minutes"), 20) * 60
+    else:
+        bps = (bit_rate or 0) / 8.0
+        want = int(cap_total / bps) if bps > 0 and cap_total > 0 else 600
+    if runtime > 0:
+        want = min(want, max(30, int(runtime * 0.97)))
+    bps = (bit_rate or 0) / 8.0
+    if bps > 0 and cap_total > 0:
+        want = min(want, max(20, int(cap_total / bps)))
+    return max(10, int(want))
+
+
+def quota_since(days: int) -> int:
+    return _now() - max(1, min(90, _as_int(days, 14))) * 86400
+
+
+def quota_progress(db, account_id: int, days: int, target_minutes: int) -> dict:
+    """窗口内累计观看（只算成功记录），返回剩余秒数与完成度。"""
+    days = max(1, min(90, _as_int(days, 14)))
+    target_sec = max(1, min(600, _as_int(target_minutes, 20))) * 60
+    row = db.execute(
+        "SELECT COALESCE(SUM(play_sec),0) AS s, COUNT(*) AS n FROM emby_runs "
+        "WHERE account_id=? AND ok=1 AND finished_at>=?",
+        (account_id, quota_since(days))).fetchone()
+    watched = _as_int(row["s"]) if row else 0
+    runs = _as_int(row["n"]) if row else 0
+    return {"days": days, "target_sec": target_sec, "watched_sec": watched,
+            "remaining_sec": max(0, target_sec - watched), "runs": runs,
+            "pct": min(100, int(watched * 100 / target_sec))}
+
+
 def next_run_offset_ms(days: float) -> int:
     """成功后的下次时间：天数设置只是上限，实际在「上限的 50% ~ 上限」之间随机。
 
@@ -344,10 +465,40 @@ def get_config(db) -> dict:
     cfg["default_profile"] = merged
     cfg["concurrency"] = max(1, min(3, _as_int(cfg.get("concurrency"), 1)))
     cfg["retry_hours"] = max(0.5, min(48, _as_float(cfg.get("retry_hours"), 4)))
-    cfg["cap_mb"] = max(20, min(1024, _as_int(cfg.get("cap_mb"), 400)))
     if cfg.get("notify_mode") not in ("all", "fail", "off"):
         cfg["notify_mode"] = "all"
     return cfg
+
+
+def account_duration(account: dict) -> dict:
+    """单个任务自己的观看时长配置（不再有全局默认）。"""
+    def pick(field: str, default: int, lo: int, hi: int) -> int:
+        raw = _as_int(account.get(field), 0)
+        if raw <= 0:
+            raw = default
+        return max(lo, min(hi, raw))
+
+    mode = str(account.get("duration_mode") or "")
+    if mode not in DURATION_MODES:
+        mode = ACCOUNT_DEFAULTS["duration_mode"]
+    lo = pick("dur_min_sec", ACCOUNT_DEFAULTS["dur_min_sec"], 30, 7200)
+    hi = pick("dur_max_sec", ACCOUNT_DEFAULTS["dur_max_sec"], 30, 7200)
+    if hi < lo:
+        lo, hi = hi, lo
+    return {"mode": mode, "dur_min_sec": lo, "dur_max_sec": hi,
+            "quota_days": pick("quota_days", ACCOUNT_DEFAULTS["quota_days"], 1, 90),
+            "quota_minutes": pick("quota_minutes", ACCOUNT_DEFAULTS["quota_minutes"], 1, 600)}
+
+
+def duration_columns(data: dict, base: dict = None) -> dict:
+    """把请求体里的观看时长字段规范化成待写库的列。"""
+    src = dict(base or {})
+    src.update({k: v for k, v in (data or {}).items() if k in
+                ("duration_mode", "dur_min_sec", "dur_max_sec", "quota_days", "quota_minutes")})
+    d = account_duration(src)
+    return {"duration_mode": d["mode"], "dur_min_sec": d["dur_min_sec"],
+            "dur_max_sec": d["dur_max_sec"], "quota_days": d["quota_days"],
+            "quota_minutes": d["quota_minutes"]}
 
 
 def save_config(db, patch: dict) -> dict:
@@ -356,8 +507,6 @@ def save_config(db, patch: dict) -> dict:
         cfg["concurrency"] = max(1, min(3, _as_int(patch.get("concurrency"), 1)))
     if "retry_hours" in patch:
         cfg["retry_hours"] = max(0.5, min(48, _as_float(patch.get("retry_hours"), 4)))
-    if "cap_mb" in patch:
-        cfg["cap_mb"] = max(20, min(1024, _as_int(patch.get("cap_mb"), 400)))
     if "notify_mode" in patch and patch.get("notify_mode") in ("all", "fail", "off"):
         cfg["notify_mode"] = patch["notify_mode"]
     if isinstance(patch.get("default_profile"), dict):
@@ -435,13 +584,39 @@ def public_account(row) -> dict:
 
 
 def list_accounts(db) -> List[dict]:
+    cfg = get_config(db)
     rows = db.execute("SELECT * FROM emby_accounts ORDER BY id").fetchall()
-    return [public_account(r) for r in rows]
+    out = []
+    for row in rows:
+        data = public_account(row)
+        dur = account_duration(data)
+        data["duration_mode"] = dur["mode"]
+        data["duration"] = {"mode": dur["mode"], "min_sec": dur["dur_min_sec"],
+                            "max_sec": dur["dur_max_sec"], "quota_days": dur["quota_days"],
+                            "quota_minutes": dur["quota_minutes"]}
+        data["cap_mb_effective"] = effective_cap_mb(data)
+        data["quota"] = quota_progress(db, row["id"], dur["quota_days"], dur["quota_minutes"])
+        data["quota"]["mode"] = dur["mode"]
+        out.append(data)
+    return out
 
 
 def get_account(db, account_id: int) -> Optional[dict]:
     row = db.execute("SELECT * FROM emby_accounts WHERE id=?", (account_id,)).fetchone()
     return _row_dict(row)
+
+
+def _cap_payload(value) -> int:
+    """每个任务自己的拉流上限：留空或 0 时用默认 400MB，取值收紧到 20~1024。"""
+    if value in (None, ""):
+        return ACCOUNT_DEFAULTS["stream_cap_mb"]
+    try:
+        raw = int(float(value))
+    except (TypeError, ValueError):
+        return ACCOUNT_DEFAULTS["stream_cap_mb"]
+    if raw <= 0:
+        return ACCOUNT_DEFAULTS["stream_cap_mb"]
+    return max(20, min(1024, raw))
 
 
 def create_account(db, payload: dict) -> dict:
@@ -453,13 +628,15 @@ def create_account(db, payload: dict) -> dict:
     template_key = str(payload.get("template_key") or "").strip()
     profile = _profile_from_payload(db, payload, template_key)
     interval = max(0.1, min(60, _as_float(payload.get("interval_days"), 3)))
-    cap_mb = max(20, min(1024, _as_int(payload.get("stream_cap_mb"), get_config(db)["cap_mb"])))
+    cap_mb = _cap_payload(payload.get("stream_cap_mb"))
+    dur = duration_columns(payload)
     now = _now()
     cur = db.execute(
         "INSERT INTO emby_accounts(name,base_url,username,password,api_key,user_id,access_token,"
         "client,device,version,ua,device_id,template_key,mode,enabled,interval_days,stream_cap_mb,"
-        "clean_userdata,notify_mode,next_run_at,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "clean_userdata,notify_mode,duration_mode,dur_min_sec,dur_max_sec,quota_days,quota_minutes,"
+        "next_run_at,created_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (name, base, str(payload.get("username") or "").strip()[:120],
          str(payload.get("password") or ""), str(payload.get("api_key") or "").strip()[:400],
          str(payload.get("user_id") or "").strip()[:120], "",
@@ -467,6 +644,8 @@ def create_account(db, payload: dict) -> dict:
          template_key, mode, 0 if payload.get("enabled") in (0, False, "0") else 1,
          interval, cap_mb, 0 if payload.get("clean_userdata") in (0, False, "0") else 1,
          payload.get("notify_mode") if payload.get("notify_mode") in ("all", "fail", "off") else "all",
+         dur["duration_mode"], dur["dur_min_sec"], dur["dur_max_sec"],
+         dur["quota_days"], dur["quota_minutes"],
          now if payload.get("enabled") not in (0, False, "0") else 0, now),
     )
     db.commit()
@@ -522,11 +701,14 @@ def update_account(db, account_id: int, payload: dict) -> dict:
     if "interval_days" in payload:
         changes["interval_days"] = max(0.1, min(60, _as_float(payload.get("interval_days"), 3)))
     if "stream_cap_mb" in payload:
-        changes["stream_cap_mb"] = max(20, min(1024, _as_int(payload.get("stream_cap_mb"), 400)))
+        changes["stream_cap_mb"] = _cap_payload(payload.get("stream_cap_mb"))
     if "clean_userdata" in payload:
         changes["clean_userdata"] = 0 if payload.get("clean_userdata") in (0, False, "0") else 1
     if "notify_mode" in payload and payload.get("notify_mode") in ("all", "fail", "off"):
         changes["notify_mode"] = payload["notify_mode"]
+    if any(k in payload for k in ("duration_mode", "dur_min_sec", "dur_max_sec",
+                                  "quota_days", "quota_minutes")):
+        changes.update(duration_columns(payload, dict(row)))
 
     profile_fields = ("client", "version", "device", "ua", "device_id", "template_key")
     if payload.get("template_key"):
@@ -867,167 +1049,255 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             return {"ok": False, "msg": "未能获取观看账号 UserId（权限不足或接口异常）",
                     "steps": steps, "reason": "auth_failed"}
 
-        # 3) 取片
-        item = await _pick_item(client, base, headers, token, user_id)
-        if not item:
-            step("正在加载媒体库", False, "媒体库为空或无权访问")
-            return {"ok": False, "msg": "媒体库为空或无权访问", "steps": steps, "reason": "no_content"}
-        state["item"] = item.get("Name") or "未知条目"
-        state["item_id"] = item.get("Id") or ""
-        runtime_ticks = _as_int(item.get("RunTimeTicks"))
-        step("正在加载媒体库", True, "最新入库：%s" % state["item"])
-        step("正在浏览详情页", True, "《%s》 · 片长 %s" % (state["item"], fmt_pos(runtime_ticks)))
+        # 3~8) 观看：单部（流量 / 时长范围）或连续多部凑够累计时长（quota）
+        dur = account_duration(account)
+        duration_mode = dur["mode"]
+        quota = None
+        if duration_mode == "quota":
+            quota = quota_progress(db, account["id"], dur["quota_days"], dur["quota_minutes"])
+            step("查看观看时长任务", True, "%d 天内已看 %.1f / %d 分钟" % (
+                quota["days"], quota["watched_sec"] / 60.0, quota["target_sec"] // 60))
+            if quota["remaining_sec"] <= 0:
+                msg = "本周期已达标（%d 天累计 %.1f/%d 分钟），本次不重复观看" % (
+                    quota["days"], quota["watched_sec"] / 60.0, quota["target_sec"] // 60)
+                step("已达标", True, msg)
+                return {"ok": True, "msg": msg, "steps": steps, "reason": "",
+                        "item": "", "play_sec": 0, "bytes": 0}
 
-        # 4) PlaybackInfo
-        info = await _playback_info(client, base, headers, token, user_id, state["item_id"], profile)
-        if not info:
-            step("正在获取播放地址", False, "PlaybackInfo POST/GET 均失败")
-            return {"ok": False, "msg": "无法获取播放链接", "steps": steps, "reason": "session_failed"}
-        ms_id = info.get("media_source_id") or ""
-        play_session = info.get("play_session_id") or ""
-        size_bytes = _as_int(info.get("size"))
-        bit_rate = _as_int(info.get("bitrate"))
-        cap_mb = min(cfg["cap_mb"], _as_int(account.get("stream_cap_mb"), cfg["cap_mb"]))
+        async def watch_one(seq: int, budget_sec, used_ids) -> dict:
+            """看一部片：取片 → PlaybackInfo → 起播 → 心跳 → 停止，返回本次实际观看秒数。"""
+            item = await _pick_item(client, base, headers, token, user_id, exclude=used_ids)
+            if not item:
+                step("正在加载媒体库", False, "媒体库为空或无权访问")
+                return {"ok": False, "msg": "媒体库为空或无权访问", "reason": "no_content",
+                        "play_sec": 0, "bytes": 0, "item": ""}
+            state.update(item=item.get("Name") or "未知条目", item_id=item.get("Id") or "",
+                         bytes=0, stream_path="", play_sec=0)
+            used_ids.add(state["item_id"])
+            runtime_ticks = _as_int(item.get("RunTimeTicks"))
+            runtime_sec = int(runtime_ticks / 10000000) if runtime_ticks else 0
+            step("正在加载媒体库", True, ("换片：" if seq else "最新入库：") + state["item"])
+            step("正在浏览详情页", True, "《%s》 · 片长 %s" % (state["item"], fmt_pos(runtime_ticks)))
 
-        play_sec = play_sec_by_runtime(runtime_ticks)
-        start_ticks = int(runtime_ticks * (0.02 + random.random() * 0.08)) if runtime_ticks else \
-            (60 + random.randint(0, 240)) * 10000000
-        end_ticks = start_ticks + play_sec * 10000000
-        if runtime_ticks:
-            cap_ticks = int(runtime_ticks * 0.97)
-            if start_ticks >= cap_ticks:
-                start_ticks = max(0, cap_ticks - min(play_sec, 60) * 10000000)
-            if end_ticks > cap_ticks:
-                end_ticks = cap_ticks
-                play_sec = max(1, int((end_ticks - start_ticks) / 10000000))
-        plan, plan_meta = build_plan(start_ticks, end_ticks, play_sec)
-        state.update(play_sec=play_sec, start_ticks=start_ticks, end_ticks=end_ticks,
-                     media_source_id=ms_id, play_session_id=play_session,
-                     cap=cap_bytes(size_bytes, bit_rate, play_sec, cap_mb))
-        step("正在获取播放地址", True, "%s · 从 %s 开始播放（本次看 %ss）" % (
-            info.get("name") or "默认媒体源", fmt_pos(start_ticks), play_sec))
+            info = await _playback_info(client, base, headers, token, user_id, state["item_id"], profile)
+            if not info:
+                step("正在获取播放地址", False, "PlaybackInfo POST/GET 均失败")
+                return {"ok": False, "msg": "无法获取播放链接", "reason": "session_failed",
+                        "play_sec": 0, "bytes": 0, "item": state["item"]}
+            play_session = info.get("play_session_id") or ""
+            cap_mb = effective_cap_mb(account)
+            cap_total = cap_mb * 1024 * 1024
 
-        # 5) 首段拉流校验：不可播就不上报会话，避免产生虚假观看
-        gate_bytes, gate_status, gate_path = await _pull(
-            client, base, headers, token, state["item_id"], ms_id or state["item_id"],
-            0, min(8 * 1024 * 1024, state["cap"]), info.get("container") or "")
-        if gate_bytes <= 0:
-            step("视频加载中", False, "stream → %s，未取到数据" % gate_status)
-            return {"ok": False, "msg": "文件不可播（拉流校验失败），已中止会话上报",
-                    "steps": steps, "reason": "not_playable"}
-        state["bytes"] = gate_bytes
-        state["stream_path"] = gate_path
-        buffered = "已缓冲 %.1fMB" % (gate_bytes / 1048576.0)
-        if gate_path and not gate_path.endswith("/stream"):
-            buffered += "（该站只放行 %s）" % gate_path.rsplit("/", 1)[-1]
-        step("视频加载中", True, buffered)
-
-        # 6) 起播
-        body = _session_body(state, user_id, profile, plan[0])
-        start_ok = False
-        try:
-            r = await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing", token),
-                                 dict(headers, **{"Content-Type": "application/json"}), body)
-            start_ok = r["status"] in (200, 204)
-            step("开始观看", start_ok, "《%s》 · 从 %s 起播" % (state["item"], fmt_pos(plan[0])))
-        except Exception as error:
-            step("开始观看", False, type(error).__name__)
-        if not start_ok:
-            return {"ok": False, "msg": "播放会话建立失败", "steps": steps,
-                    "reason": "session_failed", "bytes": state["bytes"]}
-
-        # 起播阶段与进度条动作写进步骤，面板上能看到“网速慢 / 拖进度条”
-        if plan_meta.get("buffer_ticks"):
-            steps.append({"name": "起播缓冲", "ok": True,
-                          "detail": "网络有点慢，前 %d 跳按 45%% 速度加载" % plan_meta["buffer_ticks"]})
-        for seek in plan_meta.get("seeks") or []:
-            steps.append({"name": "拖动进度条", "ok": True,
-                          "detail": "第 %d 跳快进了 %ss" % (seek["tick"], seek["jump"])})
-
-        # 7) 心跳 + 持续拉流（文案按真实播放器走：起播慢、正常观看、卡顿缓冲、拖进度条）
-        hb_ok = 0
-        hb_fail = 0
-        stream_warned = False
-        stream_limited = False
-        cancelled = False
-        buffer_ticks = _as_int(plan_meta.get("buffer_ticks"))
-        seek_ticks = {int(s.get("tick") or 0): int(s.get("jump") or 0)
-                      for s in (plan_meta.get("seeks") or [])}
-        for index, pos in enumerate(plan):
-            await asyncio.sleep(HEARTBEAT_SEC)
-            if job_id and _job_cancelled(db, job_id):
-                cancelled = True
-                break
-            label = "正常观看中"
-            stall = False
-            if index < buffer_ticks:
-                label = "起播缓冲中，网络有点慢"
-            elif index + 1 in seek_ticks:
-                label = "拖动进度条 +%ss" % seek_ticks[index + 1]
-            if not stream_limited and state["bytes"] < state["cap"]:
-                seg = min(SEGMENT_MB * 1024 * 1024, state["cap"] - state["bytes"])
-                got, status, used = await _pull(
-                    client, base, headers, token, state["item_id"], ms_id or state["item_id"],
-                    state["bytes"], seg, info.get("container") or "",
-                    state.get("stream_path") or "")
-                if used:
-                    state["stream_path"] = used
+            # 5) 首段拉流校验：同一影片可能返回多个媒体源，按顺序找到第一个能播的；
+            # 全都失败才判不可播，避免首源失效时整次保活直接失败。
+            candidates = info.get("sources") or [info]
+            selected = None
+            ms_id = ""
+            container = ""
+            gate_bytes, gate_path = 0, ""
+            attempts = []
+            gate_limit = min(8 * 1024 * 1024, cap_total)
+            for index, candidate in enumerate(candidates, 1):
+                candidate_id = str(candidate.get("media_source_id") or "")
+                candidate_container = candidate.get("container") or ""
+                candidate_name = candidate.get("name") or ("媒体源 %d" % index)
+                got, status, path = await _pull(
+                    client, base, headers, token, state["item_id"],
+                    candidate_id or state["item_id"], 0, gate_limit, candidate_container)
                 if got > 0:
-                    state["bytes"] += got
-                elif not stream_warned:
-                    stream_warned = True
-                    stall = True
-                    steps.append({"name": "网络卡顿", "ok": True,
-                                  "detail": "拉流中断（HTTP %s），缓冲一下再继续" % status})
-                elif index > 2 and random.random() < 0.15:
-                    stall = True
-                    steps.append({"name": "网络卡顿", "ok": True, "detail": "网络抖动，缓冲一下"})
-                if state["bytes"] >= state["cap"]:
-                    stream_limited = True
-                    steps.append({"name": "拉流达上限", "ok": True,
-                                  "detail": "已拉 %.1fMB，停止拉流，心跳继续"
-                                            % (state["bytes"] / 1048576.0)})
-            if stall and index < len(plan) - 1:
-                label = "网络卡顿，正在缓冲…"
-                await asyncio.sleep(random.uniform(*STALL_RANGE))
+                    selected = candidate
+                    ms_id, container = candidate_id, candidate_container
+                    gate_bytes, gate_path = got, path
+                    break
+                attempts.append("%s（HTTP %s）" % (candidate_name, status or "无响应"))
+                if index < len(candidates):
+                    steps.append({"name": "切换媒体源", "ok": True,
+                                  "detail": "%s 拉流失败，换下一个源（%d/%d）" % (
+                                      candidate_name, index + 1, len(candidates))})
+            if not selected:
+                step("视频加载中", False, "所有媒体源均未取到数据：%s" % "、".join(attempts))
+                return {"ok": False, "msg": "文件不可播（所有媒体源拉流校验失败），已中止会话上报",
+                        "reason": "not_playable", "play_sec": 0, "bytes": 0, "item": state["item"]}
+
+            size_bytes = _as_int(selected.get("size"))
+            bit_rate = _as_int(selected.get("bitrate"))
+            play_sec = target_play_sec(duration_mode, dur, runtime_sec, bit_rate,
+                                       cap_total, remaining_sec=budget_sec)
+            step("规划本次观看", True, "%s：计划 %ss（%s）" % (
+                duration_mode_label(duration_mode), play_sec, fmt_pos(play_sec * 10000000)))
+            start_ticks = int(runtime_ticks * (0.02 + random.random() * 0.08)) if runtime_ticks else \
+                (60 + random.randint(0, 240)) * 10000000
+            end_ticks = start_ticks + play_sec * 10000000
+            if runtime_ticks:
+                cap_ticks = int(runtime_ticks * 0.97)
+                if start_ticks >= cap_ticks:
+                    start_ticks = max(0, cap_ticks - min(play_sec, 60) * 10000000)
+                if end_ticks > cap_ticks:
+                    end_ticks = cap_ticks
+                    play_sec = max(1, int((end_ticks - start_ticks) / 10000000))
+            plan, plan_meta = build_plan(start_ticks, end_ticks, play_sec)
+            state.update(play_sec=play_sec, start_ticks=start_ticks, end_ticks=end_ticks,
+                         media_source_id=ms_id, play_session_id=play_session,
+                         cap=cap_bytes(size_bytes, bit_rate, play_sec, cap_mb),
+                         bytes=gate_bytes, stream_path=gate_path)
+            step("正在获取播放地址", True, "%s · 从 %s 开始播放（本次看 %ss）" % (
+                selected.get("name") or "默认媒体源", fmt_pos(start_ticks), play_sec))
+
+            buffered = "已缓冲 %.1fMB" % (gate_bytes / 1048576.0)
+            if gate_path and not gate_path.endswith("/stream"):
+                buffered += "（该站只放行 %s）" % gate_path.rsplit("/", 1)[-1]
+            if len(candidates) > 1 and selected is not candidates[0]:
+                buffered += "，已从首源切换到备用源"
+            step("视频加载中", True, buffered)
+
+            # 6) 起播
+            body = _session_body(state, user_id, profile, plan[0])
+            start_ok = False
             try:
-                r = await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing/Progress", token),
-                                     dict(headers, **{"Content-Type": "application/json"}),
-                                     _session_body(state, user_id, profile, pos))
-                if r["status"] in (200, 204):
-                    hb_ok += 1
-                else:
+                r = await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing", token),
+                                     dict(headers, **{"Content-Type": "application/json"}), body)
+                start_ok = r["status"] in (200, 204)
+                step("开始观看", start_ok, "《%s》 · 从 %s 起播" % (state["item"], fmt_pos(plan[0])))
+            except Exception as error:
+                step("开始观看", False, type(error).__name__)
+            if not start_ok:
+                return {"ok": False, "msg": "播放会话建立失败", "reason": "session_failed",
+                        "play_sec": 0, "bytes": state["bytes"], "item": state["item"]}
+
+            if plan_meta.get("buffer_ticks"):
+                steps.append({"name": "起播缓冲", "ok": True,
+                              "detail": "网络有点慢，前 %d 跳按 45%% 速度加载" % plan_meta["buffer_ticks"]})
+            for seek in plan_meta.get("seeks") or []:
+                steps.append({"name": "拖动进度条", "ok": True,
+                              "detail": "第 %d 跳快进了 %ss" % (seek["tick"], seek["jump"])})
+
+            # 7) 心跳 + 持续拉流
+            hb_ok = 0
+            hb_fail = 0
+            stream_warned = False
+            stream_limited = False
+            cancelled = False
+            buffer_ticks = _as_int(plan_meta.get("buffer_ticks"))
+            seek_ticks = {int(s.get("tick") or 0): int(s.get("jump") or 0)
+                          for s in (plan_meta.get("seeks") or [])}
+            for index, pos in enumerate(plan):
+                await asyncio.sleep(HEARTBEAT_SEC)
+                if job_id and _job_cancelled(db, job_id):
+                    cancelled = True
+                    break
+                label = "正常观看中"
+                stall = False
+                if index < buffer_ticks:
+                    label = "起播缓冲中，网络有点慢"
+                elif index + 1 in seek_ticks:
+                    label = "拖动进度条 +%ss" % seek_ticks[index + 1]
+                if not stream_limited and state["bytes"] < state["cap"]:
+                    seg = min(SEGMENT_MB * 1024 * 1024, state["cap"] - state["bytes"])
+                    got, status, used = await _pull(
+                        client, base, headers, token, state["item_id"], ms_id or state["item_id"],
+                        state["bytes"], seg, container,
+                        state.get("stream_path") or "")
+                    if used:
+                        state["stream_path"] = used
+                    if got > 0:
+                        state["bytes"] += got
+                    elif not stream_warned:
+                        stream_warned = True
+                        stall = True
+                        steps.append({"name": "网络卡顿", "ok": True,
+                                      "detail": "拉流中断（HTTP %s），缓冲一下再继续" % status})
+                    elif index > 2 and random.random() < 0.15:
+                        stall = True
+                        steps.append({"name": "网络卡顿", "ok": True, "detail": "网络抖动，缓冲一下"})
+                    if state["bytes"] >= state["cap"]:
+                        stream_limited = True
+                        steps.append({"name": "拉流达上限", "ok": True,
+                                      "detail": "已拉 %.1fMB，停止拉流，心跳继续"
+                                                % (state["bytes"] / 1048576.0)})
+                if stall and index < len(plan) - 1:
+                    label = "网络卡顿，正在缓冲…"
+                    await asyncio.sleep(random.uniform(*STALL_RANGE))
+                try:
+                    r = await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing/Progress", token),
+                                         dict(headers, **{"Content-Type": "application/json"}),
+                                         _session_body(state, user_id, profile, pos))
+                    if r["status"] in (200, 204):
+                        hb_ok += 1
+                    else:
+                        hb_fail += 1
+                except Exception:
                     hb_fail += 1
-            except Exception:
-                hb_fail += 1
-            elapsed = (index + 1) * HEARTBEAT_SEC
-            _update_job(db, job_id, steps=steps, elapsed=elapsed, bytes_read=state["bytes"])
-            _set_live(key,
-                      current="%s · 《%s》 %s%s" % (
-                          label, state["item"], fmt_pos(pos),
-                          " · 已拉流 %.1fMB" % (state["bytes"] / 1048576.0) if state["bytes"] else ""),
-                      steps=list(steps), progress=min(96, 50 + (index + 1) * 45 // max(1, len(plan))),
-                      item=state["item"], bytes=state["bytes"])
-        step("本次观看结束", hb_ok > 0,
-             "已看 %ss（心跳 %d/%d）%s" % (play_sec, hb_ok, len(plan),
-                                       "，中途被取消" if cancelled else ""))
+                elapsed = (index + 1) * HEARTBEAT_SEC
+                _update_job(db, job_id, steps=steps, elapsed=elapsed, bytes_read=state["bytes"])
+                _set_live(key,
+                          current="%s · 《%s》 %s%s" % (
+                              label, state["item"], fmt_pos(pos),
+                              " · 已拉流 %.1fMB" % (state["bytes"] / 1048576.0) if state["bytes"] else ""),
+                          steps=list(steps), progress=min(96, 50 + (index + 1) * 45 // max(1, len(plan))),
+                          item=state["item"], bytes=state["bytes"])
+            step("本次观看结束", hb_ok > 0,
+                 "已看 %ss（心跳 %d/%d）%s" % (play_sec, hb_ok, len(plan),
+                                           "，中途被取消" if cancelled else ""))
 
-        # 8) 停止 + 清观看记录（取消/异常也走这里；清记录默认开启，可在账号上关）
-        await _stop(client, base, headers, token, state, user_id, profile,
-                    step, cancelled, bool(account.get("clean_userdata", 1)))
+            # 8) 停止 + 清观看记录（取消/异常也走这里；清记录默认开启，可在账号上关）
+            await _stop(client, base, headers, token, state, user_id, profile,
+                        step, cancelled, bool(account.get("clean_userdata", 1)))
 
-        # 9) 判定
-        if cancelled:
+            if cancelled:
+                return {"ok": False, "msg": "任务已被取消（会话已收尾）", "reason": "cancelled",
+                        "play_sec": 0, "bytes": state["bytes"], "item": state["item"]}
+            if hb_ok == 0:
+                return {"ok": False, "msg": "播放心跳全部失败，观看记录未建立", "reason": "session_failed",
+                        "play_sec": 0, "bytes": state["bytes"], "item": state["item"]}
+            return {"ok": True, "msg": "已看 %ss" % play_sec, "reason": "",
+                    "play_sec": play_sec, "bytes": state["bytes"], "item": state["item"]}
+
+        # 9) 按模式串起来：quota 不够时长就换片继续，其余模式只播一部
+        total_play = 0
+        total_bytes = 0
+        done_items: List[str] = []
+        used_ids: set = set()
+        stop_reason = ""
+        max_items = 5 if duration_mode == "quota" else 1
+        for seq in range(max_items):
+            budget = None
+            if duration_mode == "quota":
+                budget = int(quota["remaining_sec"]) - total_play
+                if budget < 10:      # 差不到一跳（10 秒），不再换片硬凑
+                    break
+                if seq:
+                    step("继续看下一部", True, "还差 %d 秒，换一部接着看" % budget)
+            one = await watch_one(seq, budget, used_ids)
+            total_play += _as_int(one.get("play_sec"))
+            total_bytes += _as_int(one.get("bytes"))
+            if one.get("item"):
+                done_items.append(str(one["item"]))
+            if not one.get("ok"):
+                stop_reason = str(one.get("reason") or "session_failed")
+                break
+            if duration_mode != "quota":
+                break
+
+        item_label = "、".join(done_items)[:120]
+        if stop_reason == "cancelled":
             return {"ok": False, "msg": "任务已被取消（会话已收尾）", "steps": steps,
-                    "reason": "cancelled", "item": state["item"], "play_sec": play_sec,
-                    "bytes": state["bytes"]}
-        if hb_ok == 0:
-            return {"ok": False, "msg": "播放心跳全部失败，观看记录未建立", "steps": steps,
-                    "reason": "session_failed", "item": state["item"], "play_sec": play_sec,
-                    "bytes": state["bytes"]}
-        return {"ok": True, "msg": "观看完成（%ss，%d 条心跳，拉流 %.1fMB）" % (
-            play_sec, hb_ok, state["bytes"] / 1048576.0), "steps": steps, "reason": "",
-            "item": state["item"], "play_sec": play_sec, "bytes": state["bytes"]}
+                    "reason": "cancelled", "item": item_label,
+                    "play_sec": total_play, "bytes": total_bytes}
+        if total_play <= 0:
+            return {"ok": False, "msg": "本次未能建立观看会话", "steps": steps,
+                    "reason": stop_reason or "session_failed", "item": item_label,
+                    "play_sec": 0, "bytes": total_bytes}
+
+        msg = "观看完成（%ss，%d 部，拉流 %.1fMB）" % (
+            total_play, len(done_items), total_bytes / 1048576.0)
+        if duration_mode == "quota":
+            watched = quota["watched_sec"] + total_play
+            msg += "；%d 天累计 %.1f/%d 分钟" % (
+                quota["days"], watched / 60.0, quota["target_sec"] // 60)
+            step("观看时长任务", True, "%d 天累计 %.1f/%d 分钟" % (
+                quota["days"], watched / 60.0, quota["target_sec"] // 60))
+        return {"ok": True, "msg": msg, "steps": steps, "reason": "",
+                "item": item_label, "play_sec": total_play, "bytes": total_bytes}
 
 
 def _session_body(state: dict, user_id: str, profile: dict, pos_ticks: int) -> dict:
@@ -1197,15 +1467,18 @@ async def _login(client, base: str, headers: dict, account: dict) -> Tuple[str, 
         return "", "", False, "登录异常: %s" % type(error).__name__
 
 
-async def _pick_item(client, base: str, headers: dict, token: str, user_id: str) -> Optional[dict]:
+async def _pick_item(client, base: str, headers: dict, token: str, user_id: str,
+                      exclude=None) -> Optional[dict]:
+    exclude = {str(x) for x in (exclude or set()) if x}
     url = _with_key(base + "/emby/Items?Recursive=true&IncludeItemTypes=Movie,Episode"
-                          "&Limit=1&SortBy=DateCreated&SortOrder=Descending&Fields=RunTimeTicks", token)
+                          "&Limit=12&SortBy=DateCreated&SortOrder=Descending&Fields=RunTimeTicks", token)
     try:
         r = await _json_call(client, "GET", url, headers)
         data = r["data"] or {}
         items = data.get("Items") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+        items = [x for x in (items or []) if str(x.get("Id") or "") not in exclude]
         if items:
-            return items[0]
+            return items[0] if len(items) == 1 else random.choice(items[:8])
     except Exception:
         pass
     try:
@@ -1240,21 +1513,28 @@ async def _playback_info(client, base: str, headers: dict, token: str, user_id: 
             data = None
     if not data:
         return None
-    sources = data.get("MediaSources") or []
+    raw_sources = data.get("MediaSources") or []
+    sources = []
+    for raw in raw_sources:
+        if not isinstance(raw, dict):
+            continue
+        bit_rate = 0
+        for stream in (raw.get("MediaStreams") or []):
+            if str(stream.get("Type") or "").lower() == "video":
+                bit_rate = _as_int(stream.get("BitRate")) or bit_rate
+                break
+        if not bit_rate:
+            bit_rate = _as_int(raw.get("Bitrate"))
+        sources.append({"media_source_id": str(raw.get("Id") or ""),
+                        "name": str(raw.get("Name") or ""),
+                        "container": str(raw.get("Container") or ""),
+                        "size": _as_int(raw.get("Size")),
+                        "bitrate": bit_rate})
     source = sources[0] if sources else {}
-    bit_rate = 0
-    for stream in (source.get("MediaStreams") or []):
-        if str(stream.get("Type") or "").lower() == "video":
-            bit_rate = _as_int(stream.get("BitRate")) or bit_rate
-            break
-    if not bit_rate:
-        bit_rate = _as_int(source.get("Bitrate"))
-    return {"media_source_id": str(source.get("Id") or ""),
-            "play_session_id": str(data.get("PlaySessionId") or ""),
-            "name": str(source.get("Name") or ""),
-            "container": str(source.get("Container") or ""),
-            "size": _as_int(source.get("Size")),
-            "bitrate": bit_rate}
+    result = {"play_session_id": str(data.get("PlaySessionId") or ""),
+              "sources": sources}
+    result.update(source)
+    return result
 
 
 CONTAINER_HINTS = ("mp4", "mkv", "avi", "mov", "webm", "ts", "m4v", "flv", "wmv", "mpg", "mpeg")
