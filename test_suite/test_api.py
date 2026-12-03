@@ -25,7 +25,7 @@ def probe():
     from fastapi.testclient import TestClient
     with tempfile.TemporaryDirectory(prefix='tg-api-test-') as tmp:
         base = Path(tmp)
-        for name in ('main.py', 'updater.py', 'VERSION', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'data_migration.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'proxy_kernel.py', 'cf_signin.py', 'knowledge.md'):
+        for name in ('main.py', 'updater.py', 'diagnostics.py', 'docker_ops.py', 'ai_ops.py', 'VERSION', 'CHANGELOG.md', 'account_runtime.py', 'task_management.py', 'icon_library.py', 'ai_assistant.py', 'ai_control.py', 'data_migration.py', 'custom_workflow.py', 'persona_store.py', 'persona_features.py', 'emby_keepalive.py', 'proxy_kernel.py', 'cf_signin.py', 'knowledge.md'):
             (base / name).write_bytes((ROOT / name).read_bytes())
         (base / 'web').mkdir()
         (base / 'web/index.html').write_bytes((ROOT / 'web/index.html').read_bytes())
@@ -73,6 +73,18 @@ def probe():
         check('ab12' not in (response.text or ''), '登录响应不回显验证码')
         check('secure' not in response.headers['set-cookie'].lower(), '不可信XFP不能伪造HTTPS')
         check(client.get('/api/settings').status_code == 200, '有效会话可访问API')
+        check(client.get('/api/settings').json().get('ui_dock') == 'float', '默认底部导航为浮岛')
+        check(client.get('/api/settings').json().get('notify_update_popup') == '1', '更新弹窗默认开启')
+        check(client.get('/api/settings').json().get('notify_update_push') == '1', '更新推送默认开启')
+        version = client.get('/api/version').json()
+        check(version.get('update_popup_enabled') is True and version.get('update_push_enabled') is True,
+              '版本接口返回更新开关状态')
+        history = client.get('/api/version/history?limit=10')
+        check(history.status_code == 200 and history.json().get('items'), '更新中心返回本地历史版本')
+        check(history.json()['items'][0]['version'] == main.updater.current_version(), '历史版本首条为当前版本')
+        check(client.post('/api/settings',json={'ui_dock':'float'}).status_code == 200, '底部导航可切换为浮岛')
+        check(client.get('/api/settings').json().get('ui_dock') == 'float', '底部导航选择已写入设置')
+        check(client.post('/api/settings',json={'ui_dock':'bogus'}).status_code == 400, '非法底部导航值被拒绝')
         check(client.post('/api/panel/password', json={'password': 'Another-test-password-456'}).status_code in (400,403), '改密要求原密码')
         check(client.post('/api/panel/password', json={'old': 'wrong-dummy', 'password': 'Another-test-password-456'}).status_code == 403, '错误原密码被拒绝')
         check(client.post('/api/panel/password', json={'old': 'Only-test-password-123', 'password': 'Another-test-password-456'}).status_code == 200, '正确原密码可改密')
@@ -112,6 +124,30 @@ def probe():
         check(len(tasks)==1 and tasks[0]['signed_today'] is False, '新任务不误显示今日已签')
         main.conn.execute('UPDATE automations SET last_at=? WHERE id=?',('2000-01-01',tasks[0]['id']));main.conn.commit()
         check(https_client.get('/api/autos').json()['autos'][0]['signed_today'] is False, '旧成功日期不显示今日已签')
+        aid = tasks[0]['id']
+        exported = https_client.get(f'/api/templates/automation/{aid}')
+        check(exported.status_code == 200 and exported.json()['template']['kind'] == 'automation', '任务模板可导出')
+        tpl = exported.json()['template']
+        check(tpl['data']['target'] == '@dummy' and tpl['data']['enabled'] == 0, '导出保留 @机器人并默认停用')
+        imported = https_client.post('/api/templates/import', json={'template': tpl})
+        check(imported.status_code == 200 and imported.json()['kind'] == 'automation', '任务模板可导入')
+        imported_task = main.get_account_db().execute('SELECT * FROM automations WHERE id=?',
+                                                      (imported.json()['id'],)).fetchone()
+        check(imported_task['enabled'] == 0 and imported_task['groups'] == '', '导入任务默认停用且清空群')
+        rule = https_client.post('/api/rules', json={'keywords': '模板测试', 'action': 'reply', 'value': 'ok',
+                                                    'groups': '-1001234567890'})
+        check(rule.status_code == 200, '创建测试规则成功')
+        rule_tpl = https_client.get(f"/api/templates/rule/{rule.json()['id']}").json()['template']
+        check(rule_tpl['data']['groups'] == '', '规则模板移除群 ID')
+        rule_import = https_client.post('/api/templates/import', json={'template': rule_tpl})
+        check(rule_import.status_code == 200 and rule_import.json()['kind'] == 'rule', '规则模板可导入')
+        check(main.get_account_db().execute('SELECT groups FROM rules WHERE id=?',
+                                           (rule_import.json()['id'],)).fetchone()['groups'] == '',
+              '导入规则不继承原群')
+        main.get_account_db().execute('DELETE FROM automations WHERE id=?', (imported.json()['id'],))
+        main.get_account_db().execute('DELETE FROM rules WHERE id IN (?,?)',
+                                      (rule.json()['id'], rule_import.json()['id']))
+        main.get_account_db().commit()
         now_ts = int(time.time())
         for ts, ok in ((now_ts, 1), (now_ts - 86400, 1), (now_ts - 86400, 0)):
             main.conn.execute("INSERT INTO hits(ts,action,ok,detail) VALUES(?,?,?,?)", (ts, 'signin', ok, '{}'))
@@ -206,6 +242,30 @@ def probe():
             diagnosed=https_client.post('/api/ai/diagnose',json={'id':delayed.json()['id']})
             check(diagnosed.status_code==200 and diagnosed.json()['ok'],'真实路由可返回排障结果')
             check(https_client.post('/api/ai/diagnose',json={'id':99999}).status_code==404,'排障拒绝不存在任务')
+        cf_target=https_client.post('/api/cf/targets',json={'name':'CF排障测试','bot':'@Dummy_bot','btn_kw':'签到'})
+        check(cf_target.status_code==200, '可创建 CF 签到目标')
+        cf_id=cf_target.json()['id']
+        with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='{"analysis":"页面已加载但卡在验证","suggestions":[{"field":"btn_kw","value":"小程序签到","reason":"按钮文字更精确"},{"field":"bot","value":"@evil","reason":"越权"}]}')):
+            cf_diag=https_client.post('/api/cf/%s/diagnose' % cf_id)
+            check(cf_diag.status_code==200 and cf_diag.json()['ok'], 'CF 签到有独立 AI 排障')
+            check([x['field'] for x in cf_diag.json()['suggestions']]==['btn_kw'], 'CF 排障只回写安全字段')
+            chat_id=cf_diag.json()['chat_id']
+        with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='先确认按钮文字是否完全一致。')) as follow:
+            chat= https_client.post('/api/ai/diagnose/chat',json={'chat_id':chat_id,'question':'按钮到底卡在哪？','history':[{'role':'user','content':'再看一下'}]})
+            check(chat.status_code==200 and chat.json()['ok'], '排障结果可以继续追问')
+            check('按钮' in chat.json()['answer'], '追问回答正常返回')
+            check(follow.await_args.kwargs.get('max_tokens') is None, '追问不设置 Token 上限')
+        check(guest.post('/api/ai/diagnose/chat',json={'chat_id':chat_id,'question':'test'}).status_code==401, '追问同样要求鉴权')
+        check(https_client.post('/api/ai/diagnose/chat',json={'chat_id':'x'*20,'question':'test'}).status_code==410, '过期追问会提示重新排障')
+        check(guest.post('/api/cf/%s/diagnose' % cf_id).status_code==401, 'CF 排障同样要求鉴权')
+        emby_acc=https_client.post('/api/emby/accounts',json={'name':'观看排障测试','base_url':'https://example.invalid','username':'demo','password':'fixture','interval_days':3,'stream_cap_mb':400})
+        check(emby_acc.status_code==200, '可创建观看保活账号')
+        emby_id=emby_acc.json()['account']['id']
+        with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='{"analysis":"拉流校验失败","suggestions":[{"field":"stream_cap_mb","value":600,"reason":"降低大码率片源失败概率"},{"field":"device_id","value":"evil","reason":"越权"}]}')):
+            emby_diag=https_client.post('/api/emby/accounts/%s/diagnose' % emby_id)
+            check(emby_diag.status_code==200 and emby_diag.json()['ok'], '观看保活有独立 AI 排障')
+            check([x['field'] for x in emby_diag.json()['suggestions']]==['stream_cap_mb'], '观看保活排障拒绝换设备身份')
+        check(guest.post('/api/emby/accounts/%s/diagnose' % emby_id).status_code==401, '观看保活排障同样要求鉴权')
         check(https_client.post('/api/settings',json={'ai_base':'https://example.invalid/v1','ai_model':'fixture-model','ai_key':'fixture-secret-key'}).status_code==200, '可写入AI测试密钥')
         protected=https_client.get('/api/settings').json()
         check(protected.get('ai_key','')=='', '已保存AI密钥不返回浏览器')
@@ -216,6 +276,73 @@ def probe():
         check(main.get_setting('ai_key')=='replacement-secret-key', '新密钥已写入但只写不读')
         check('replacement-secret-key' not in https_client.get('/api/settings').text, '设置响应不泄露新密钥')
         main.set_setting('ai_key','')
+        import asyncio
+        notify_store={'notify_update_push':'1','notify_bark':'https://api.day.app/test','notify_update_version':''}
+        notified=[]
+        async def fake_send(title,text):
+            notified.append((title,text))
+            return True
+        with patch.object(main.updater,'snapshot',return_value={'available':True,'running':False,'latest':'9.9.9','current':'2.8.3','latest_commit':'a'*40}), \
+             patch.object(main,'get_setting',side_effect=lambda key,default=None: notify_store.get(key,default)), \
+             patch.object(main,'set_setting',side_effect=lambda key,value: notify_store.__setitem__(key,value)), \
+             patch.object(main.updater,'latest_changelog_since',return_value=('9.9.9','## 9.9.9\n- test')), \
+             patch.object(main,'send_notify',side_effect=fake_send):
+            asyncio.run(main._notify_update_available())
+            asyncio.run(main._notify_update_available())
+        check(len(notified)==1 and '9.9.9' in notified[0][0], '同一版本更新推送只发一次')
+        check(notify_store.get('notify_update_version')=='9.9.9', '已推送版本要落库')
+        failed_store={'notify_update_push':'1','notify_bark':'https://api.day.app/test','notify_update_version':''}
+        async def fail_send(title,text):
+            return False
+        with patch.object(main.updater,'snapshot',return_value={'available':True,'running':False,'latest':'9.9.9','current':'2.8.3','latest_commit':'a'*40}), \
+             patch.object(main,'get_setting',side_effect=lambda key,default=None: failed_store.get(key,default)), \
+             patch.object(main,'set_setting',side_effect=lambda key,value: failed_store.__setitem__(key,value)), \
+             patch.object(main.updater,'latest_changelog_since',return_value=('9.9.9','## 9.9.9\n- test')), \
+             patch.object(main,'send_notify',side_effect=fail_send):
+            asyncio.run(main._notify_update_available())
+        check(failed_store.get('notify_update_version')=='', '推送失败不能记为已推送')
+        ticks=[]
+        async def fake_notify():
+            ticks.append('notify')
+        async def fake_sleep(seconds):
+            if seconds == 5:
+                return
+            raise asyncio.CancelledError
+        async def watch_tick():
+            with patch.object(main.updater,'snapshot',return_value={'running':False}), \
+                 patch.object(main.updater,'fetch_latest_version',return_value='9.9.9'), \
+                 patch.object(main.updater,'is_newer',return_value=True), \
+                 patch.object(main.updater,'fetch_latest',return_value='9.9.9'), \
+                 patch.object(main,'_notify_update_available',side_effect=fake_notify), \
+                 patch.object(main.asyncio,'sleep',side_effect=fake_sleep):
+                try:
+                    await main.update_watch_loop()
+                except asyncio.CancelledError:
+                    pass
+        asyncio.run(watch_tick())
+        check(ticks == ['notify'], '后台巡检无需打开面板也能推送新版本')
+        from types import SimpleNamespace
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                pass
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+        async def no_runtime_notify():
+            with patch.object(main,'get_setting',side_effect=lambda key,default=None: {'notify_bark':'https://api.day.app/test'}.get(key,default)), \
+                 patch.object(main,'bark_icon_url',return_value=''), \
+                 patch.object(main,'get_runtime',side_effect=RuntimeError('no runtime')), \
+                 patch.object(main,'httpx',SimpleNamespace(AsyncClient=FakeClient)):
+                task=main.send_notify('测试','消息')
+                check(task is not None, '通知要能在无账号上下文时调度')
+                check(await task is True, 'Bark 发送成功要返回 True')
+        asyncio.run(no_runtime_notify())
         guest.close()
         main.conn.close(); client.close();https_client.close()
         print(f'隔离HTTP接口 {assertions} 项通过；无Telegram/线上操作')

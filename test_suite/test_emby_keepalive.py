@@ -12,6 +12,14 @@ from httpx import AsyncClient as RealAsyncClient
 
 import emby_keepalive as ka
 
+# 其它测试可能 import main 并注册真实出口解析器；观看保号单测必须从本机直连开始。
+ka.set_proxy_resolver(None)
+
+
+def setUpModule():
+    """unittest 会先 import 全量模块，main 可能在导入期覆盖解析器；模块测试启动时再清一次。"""
+    ka.set_proxy_resolver(None)
+
 
 def make_db():
     db = sqlite3.connect(":memory:")
@@ -86,6 +94,7 @@ class FakeEmby:
         return httpx.Response(404, json={"path": path})
 
     def factory(self, *args, **kwargs):
+        self.factory_kwargs = dict(kwargs)
         return RealAsyncClient(transport=httpx.MockTransport(self.handler), timeout=5.0,
                                  trust_env=False)
 
@@ -422,6 +431,31 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("正在验证账号", names)
         self.assertIn("/emby/Users/AuthenticateByName", [p for _m, p, _q in self.fake.requests])
 
+    async def test_watch_proxy_passed_to_httpx(self):
+        account = account_row(self.db)
+        ka.set_proxy_resolver(lambda _account: "socks5://127.0.0.1:1080")
+        try:
+            result = await self._run(account)
+        finally:
+            ka.set_proxy_resolver(None)
+        self.assertTrue(result["ok"], result["msg"])
+        self.assertEqual(self.fake.factory_kwargs.get("proxy"), "socks5://127.0.0.1:1080")
+        self.assertIn("准备观看出口", [s["name"] for s in result["steps"]])
+
+    async def test_invalid_watch_proxy_fails_before_network(self):
+        account = account_row(self.db)
+        def broken(_account):
+            raise ValueError("观看保号出口节点已失效，请重新选择")
+        ka.set_proxy_resolver(broken)
+        try:
+            result = await self._run(account)
+        finally:
+            ka.set_proxy_resolver(None)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "proxy")
+        self.assertIn("出口节点已失效", result["msg"])
+        self.assertEqual(self.fake.requests, [])
+
     async def test_not_playable_does_not_report_session(self):
         account = account_row(self.db)
         self.fake.stream_status = 404
@@ -585,6 +619,17 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ka.queue_snapshot(self.db)[0]["status"], "running")
         self.assertEqual(run.await_count, 1)
 
+
+
+class EmbyAiSuggestionTests(unittest.TestCase):
+    def test_only_safe_fields_can_be_written(self):
+        self.assertTrue(ka.ai_suggestion_ok('interval_days', 7))
+        self.assertTrue(ka.ai_suggestion_ok('duration_mode', 'quota'))
+        self.assertTrue(ka.ai_suggestion_ok('clean_userdata', False))
+        self.assertFalse(ka.ai_suggestion_ok('device_id', 'x'))
+        self.assertFalse(ka.ai_suggestion_ok('password', 'x'))
+        self.assertFalse(ka.ai_suggestion_ok('interval_days', 0))
+        self.assertFalse(ka.ai_suggestion_ok('notify_mode', 'sometimes'))
 
 if __name__ == "__main__":
     unittest.main()
