@@ -118,6 +118,32 @@ class OpsServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("第一个问题", prompts[1])
         self.assertIn("第二个问题", prompts[1])
 
+    async def test_plus_rules_tool_reads_rule_page_not_tasks(self):
+        self.service.rules_provider = lambda: [{
+            "id": 1, "keywords": "snow,epx,eplayerx,雪佬", "regex": 0,
+            "action": "react", "value": "👎", "reaction": "",
+            "groups": "1001,1002", "enabled": 1, "created_at": 123,
+        }]
+        self.service.tasks_provider = lambda: [{
+            "id": 9, "name": "自动化任务", "type": "grabcodes",
+            "keywords": "开注,注册", "enabled": 1,
+        }]
+        prompts = []
+
+        async def fake(prompt):
+            prompts.append(prompt)
+            if len(prompts) == 1:
+                return '{"tool":"rules","query":"epx"}'
+            return '{"tool":"answer","text":"规则 #1 关键词是 snow,epx,eplayerx,雪佬"}'
+
+        self.service.call_ai = fake
+        result = await self.service.chat("acct", "", "规则页关键词 epx 怎么设", "plus")
+        self.assertIn("snow,epx,eplayerx,雪佬", result["answer"])
+        self.assertEqual(result["steps"][0]["command"], "读取规则页关键词：epx")
+        self.assertIn("keyword_rules", prompts[1])
+        self.assertIn("规则页", prompts[1])
+        self.assertIn("不要说自己没有 sqlite3", prompts[1])
+
     async def test_background_job_returns_then_finishes(self):
         started = asyncio.Event()
         release = asyncio.Event()
@@ -258,6 +284,190 @@ class OpsServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result["steps"]), 1)
         self.assertTrue(result["steps"][0]["ok"])
         self.assertEqual(result["steps"][0]["command"], "free -m")
+
+    async def test_plus_reads_flock_hits_without_screenshot(self):
+        detail = json.dumps({"error": 'Cannot find any entity corresponding to "-1004406303336"'})
+
+        def fake(sql):
+            if "ai_flock_jobs" in sql:
+                return [{"id": 3, "name": "1", "enabled": 1, "groups": "-1004406303336"}]
+            if "GROUP BY chat_id" in sql:
+                return [{"chat_id": "-1004406303336", "grp_name": "REX 模块研讨"}]
+            if "COUNT(*) AS total" in sql:
+                return [{"total": 57, "failed": 57, "last_failed": 1796393910}]
+            return [{"id": 2386, "ts": 1796393910, "chat_id": "-1004406303336",
+                     "grp_name": "REX 模块研讨", "ok": 0, "content": "没拿到",
+                     "reply": "", "detail": detail}]
+
+        self.service.db_query = fake
+        replies = iter([
+            '{"tool":"flock","query":"REX","failed_only":true,"limit":5}',
+            '{"tool":"answer","text":"REX 群的水群记录在持续失败，原因是找不到群实体。"}',
+        ])
+
+        async def answer(prompt):
+            return next(replies)
+
+        self.service.call_ai = answer
+        result = await self.service.chat("acct", "", "看看 REX 水群为什么失败", "plus")
+        self.assertEqual(len(result["steps"]), 1)
+        self.assertIn("AI 水群", result["steps"][0]["command"])
+        self.assertEqual(result["steps"][0]["failed"], 57)
+        self.assertIn("找不到群实体", result["answer"])
+
+    def test_permissions_defaults_and_full_access_respect_read_only(self):
+        perms = self.service.permissions("acct")
+        self.assertEqual(perms["access_mode"], "ask")
+        self.assertTrue(perms["effective"]["project_read"])
+        self.assertFalse(perms["effective"]["project_write"])
+        self.assertTrue(perms["effective"]["tasks_write"])
+
+        self.service.save_permissions("acct", {"full_access": True, "toggles": {}})
+        perms = self.service.permissions("acct")
+        self.assertTrue(perms["full_access"])
+        self.assertTrue(all(perms["effective"].values()))
+
+        self.service.save_permissions("acct", {"access_mode": "read"})
+        perms = self.service.permissions("acct")
+        self.assertFalse(perms["effective"]["project_write"])
+        self.assertFalse(perms["effective"]["tasks_write"])
+        self.assertTrue(perms["effective"]["project_read"])
+
+    def test_files_are_confined_to_project(self):
+        (self.service.base / "main.py").write_text("print('ok')\n", encoding="utf-8")
+        secret = self.service.base / "data" / "secret.txt"
+        secret.write_text("do-not-read", encoding="utf-8")
+        read = self.service._files("read", "main.py")
+        self.assertTrue(read["ok"])
+        self.assertIn("print('ok')", read["content"])
+        blocked = self.service._files("read", "data/secret.txt")
+        self.assertFalse(blocked["ok"])
+        outside = self.service._files("read", "../outside.txt")
+        self.assertFalse(outside["ok"])
+
+    def test_large_file_read_supports_offset(self):
+        path = self.service.base / "large.py"
+        path.write_text("\n".join("line-%d" % i for i in range(700)), encoding="utf-8")
+        first = self.service._files("read", "large.py")
+        self.assertTrue(first["ok"])
+        self.assertTrue(first["truncated"])
+        self.assertEqual(first["offset"], 0)
+        self.assertIn("line-0", first["content"])
+        second = self.service._files("read", "large.py", offset=first["next_offset"])
+        self.assertTrue(second["ok"])
+        self.assertIn("line-500", second["content"])
+        self.assertIsNone(second["next_offset"])
+
+    def test_logs_search_returns_context(self):
+        logs = self.service.data / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        (logs / "runtime.log").write_text(
+            "启动完成\n水群任务开始\n没有可用消息\n", encoding="utf-8")
+        result = self.service._logs("水群")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["count"], 1)
+        self.assertIn("水群任务开始", result["items"][0]["text"])
+
+    def test_logs_search_returns_newest_hits(self):
+        logs = self.service.data / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        lines = ["水群 old-%02d" % index for index in range(25)]
+        lines.append("2026-12-04 22:18:30 WARNING AI 水群失败: newest warning")
+        (logs / "runtime.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        result = self.service._logs("水群", lines=20)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["count"], 20)
+        self.assertIn("newest warning", result["items"][-1]["text"])
+
+    def test_flock_reads_jobs_and_failed_hits(self):
+        detail = json.dumps({"error": 'Cannot find any entity corresponding to "-1004406303336"'})
+
+        def fake(sql):
+            if "ai_flock_jobs" in sql:
+                return [{"id": 3, "name": "1", "enabled": 1,
+                         "groups": "-1004406303336", "start_time": "07:30",
+                         "end_time": "01:30"}]
+            if "GROUP BY chat_id" in sql:
+                return [{"chat_id": "-1004406303336", "grp_name": "REX 模块研讨"}]
+            if "COUNT(*) AS total" in sql:
+                return [{"total": 57, "failed": 57, "last_failed": 1796393910}]
+            return [{"id": 2386, "ts": 1796393910, "chat_id": "-1004406303336",
+                     "grp_name": "REX 模块研讨", "ok": 0, "content": "没拿到",
+                     "reply": "", "detail": detail}]
+
+        self.service.db_query = fake
+        result = self.service._flock("REX", failed_only=True, limit=10)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["failed"], 57)
+        self.assertEqual(result["items"][0]["error"], 'Cannot find any entity corresponding to "-1004406303336"')
+        self.assertTrue(result["items"][0]["at"])
+        self.assertEqual(result["jobs"][0]["group_names"], ["REX 模块研讨"])
+
+    def test_db_tool_is_read_only_and_limited(self):
+        self.service.db_query = lambda sql: [{"name": "任务A"}]
+        result = self.service._db("SELECT name FROM automations")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["rows"][0]["name"], "任务A")
+        self.assertFalse(self.service._db("DELETE FROM automations")["ok"])
+        self.assertFalse(self.service._db("SELECT 1; DROP TABLE automations")["ok"])
+        self.assertFalse(self.service._db("PRAGMA journal_mode=WAL")["ok"])
+
+    async def test_file_write_requires_confirmation_and_makes_backup(self):
+        self.service.save_permissions(
+            "acct", {"access_mode": "ask", "full_access": True, "toggles": {}})
+        target = self.service.base / "docs" / "note.md"
+        replies = iter([
+            '{"tool":"file_write","path":"docs/note.md","content":"新内容\\n第二行","why":"测试"}',
+            '{"tool":"answer","text":"修改预案已生成，请确认"}',
+        ])
+
+        async def fake(prompt):
+            return next(replies)
+
+        self.service.call_ai = fake
+        first = await self.service.chat("acct", "", "把说明改成新内容", "plus")
+        self.assertIn("请确认", first["answer"])
+        self.assertFalse(target.exists())
+        pending = self.service.db.execute(
+            "SELECT * FROM ai_ops_file_pending WHERE chat_id=?", (first["chat_id"],)).fetchone()
+        self.assertIsNotNone(pending)
+
+        replies = iter([
+            '{"tool":"file_apply","token":"%s"}' % pending["token"],
+            '{"tool":"answer","text":"已写入，旧文件已备份"}',
+        ])
+
+        async def fake2(prompt):
+            return next(replies)
+
+        self.service.call_ai = fake2
+        second = await self.service.chat("acct", first["chat_id"], "确认", "plus")
+        self.assertIn("已备份", second["answer"])
+        self.assertEqual(target.read_text(encoding="utf-8"), "新内容\n第二行")
+        self.assertTrue(list((self.service.data / "ops-file-backups").glob("*.bak")))
+
+    async def test_plus_final_answer_is_natural_language(self):
+        async def fake(prompt):
+            return '{"tool":"answer","text":"**结论**\\n\\n1. 任务列表里没有独立的水群任务\\n2. 它挂在 ai_flock 字段上"}'
+
+        self.service.call_ai = fake
+        result = await self.service.chat("acct", "", "为什么搜不到水群", "plus")
+        self.assertNotIn('"tool"', result["answer"])
+        self.assertNotIn("**", result["answer"])
+        self.assertIn("1. 任务列表", result["answer"])
+
+    def test_clean_answer_handles_broken_json_and_literal_newlines(self):
+        text = '{"tool":"answer","text":"第一行\\n第二行 **加粗**"}'
+        cleaned = ai_ops._clean_answer(text)
+        self.assertNotIn('"tool"', cleaned)
+        self.assertNotIn("**", cleaned)
+        self.assertIn("第一行", cleaned)
+        self.assertIn("第二行", cleaned)
+        broken = '{"tool":"answer","text":"第一行\n第二行 ### 标题"}'
+        cleaned = ai_ops._clean_answer(broken)
+        self.assertNotIn('"tool"', cleaned)
+        self.assertIn("第一行", cleaned)
+        self.assertNotIn("###", cleaned)
 
     def test_pro_ready_requires_successful_test(self):
         self.assertFalse(self.service.config()["pro"]["ready"])

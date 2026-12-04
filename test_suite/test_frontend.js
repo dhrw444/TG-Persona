@@ -2192,6 +2192,23 @@ async function test(name,fn){
     assert(code.includes('margin-top:2px'));
     assert(code.lastIndexOf('auto-actions')>code.indexOf('最近执行'));
   });
+  await test('通知测试按钮、活动中心已读、观看保号与保活中心搜索折叠',async()=>{
+    const notify=html.slice(html.indexOf('id="notificationCard"'),html.indexOf('id="timezoneCard"'));
+    assert(notify.includes('id="barkTestState"')&&notify.includes("testNotifyChannel('bark'"),'Bark 要有独立测试按钮');
+    assert(notify.includes('id="tgTestState"')&&notify.includes("testNotifyChannel('tg'"),'TG 要有独立测试按钮');
+    assert(js.includes('async function testNotifyChannel('),'缺少通知测试函数');
+    assert(js.includes("api('/api/notify/test'")&&js.includes("channel"),'测试按钮要接已保存配置接口');
+    const act=cardOf('actCenterCard');
+    assert(act.indexOf('id="actReadBtn"')<act.indexOf('class="fold-b"'),'全部已读要移到活动中心标题栏');
+    assert(act.includes('markActivityRead(event)')&&js.includes('function markActivityRead(event)'),'标题栏按钮要阻止折叠');
+    assert(html.includes('id="embyKaSearch"')&&html.includes('onEmbyKaSearch(this.value)'),'观看保号账号卡要有搜索');
+    assert(js.includes('embyKaExpanded')&&js.includes('data-emby-toggle'),'观看保号卡片要默认折叠并可展开');
+    assert(js.includes("a.enabled&&a.next_run_at?'下次观看 "),'账号卡折叠头要保留状态与下次观看');
+    assert(html.includes('id="kaSearch"')&&js.includes('function renderKaLists()'),'保活中心要有搜索并复用本地数据过滤');
+    assert(js.includes('data-ka-sched-toggle')&&js.includes('data-ka-queue-toggle'),'保活中心排期和队列都要可折叠');
+    assert(html.includes('.logo-copy small{display:block!important;margin-top:4px;color:var(--dim);font-size:9px;font-weight:550;letter-spacing:.055em;white-space:nowrap;padding-left:5px}'),'副标题要和 wordmark 的 T 左缘对齐');
+    assert(html.includes('@media(max-width:340px){.logo-copy small{font-size:8px;letter-spacing:0;padding-left:3.6px}'),'窄屏按缩放后的字标调整副标题缩进');
+  });
   await test('任务表单两列字段用栅格等宽且 URL 输入框走统一控件样式',async()=>{
     const html=fs.readFileSync('web/index.html','utf8');
     assert(html.includes('.autof-card form>.flex:has(>div>label){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))'));
@@ -3307,6 +3324,14 @@ async function test(name,fn){
     assert(html.includes('图片仅保留 24 小时'),'图片保留期限要可见');
     assert(html.includes("'/api/ai/ops/images'")&&html.includes('/api/ai/ops/images/'),'图片要上传并在消息里读回');
     assert(html.includes('images:images'),'发送图片要带上图片 id');
+    assert(html.includes('id="opsImageViewer"')&&html.includes('opsOpenImage(img.src)')&&!html.includes("window.open(img.src,'_blank'"),'聊天图片要用页内查看器，不能新开标签导致返回时页面上移');
+    assert(html.includes('focus({preventScroll:true})')&&html.includes('st.position=\'fixed\''),'打开弹窗要锁住页面滚动并在关闭后恢复位置');
+  });
+  await test('不懂就问我模式切换关闭配置并保留消息区',async()=>{
+    assert(html.includes('<div class="ops-msgs" id="opsMessages"></div>'),'聊天消息区不能被配置面板覆盖掉');
+    assert(html.includes('if(!quiet)opsToggleTools(false);'),'切换问答/巡检/代维时要自动收起配置面板');
+    assert(html.includes('.ops-access label{display:inline-flex;align-items:center;gap:7px;min-height:38px;margin:0!important'),'只读与询问改动要同高并在同一水平线');
+    assert(html.includes('.ops-access input[type="radio"]{appearance:none'),'只读与询问改动的单选圆点要固定尺寸');
   });
   await test('网页滚动不再平滑跳位并保留列表阅读位置',async()=>{
     assert(html.includes('scroll-behavior:auto'),'全局平滑滚动会让截图和程序滚动停在上一段');
@@ -3322,8 +3347,19 @@ async function test(name,fn){
     assert(card.includes('生成后直接执行')&&!card.includes('id="aiBulkDirect" checked'),'直接执行默认不勾选');
     assert(js.includes("AI_TOOLS=['draft','run','audit','bulk','upgrade','persona']"),'标签切换要认识新面板');
     assert(js.includes("if(!$('#aiBulkDirect')?.checked&&!confirm("),'未勾直接执行时必须先确认');
-    assert(js.includes('changes:aiBulkPlan.changes,confirm:true'),'应用请求必须显式 confirm');
+    assert(js.includes('changes,confirm:true')&&js.includes('plan=aiBulkPlan'),'应用请求必须显式 confirm 并冻结当前计划');
     assert(js.includes("if(value==='persona'&&!aiPersonaLoaded)loadAIPersonaJobs()"),'人格标签首次打开要加载任务');
+    const personaJobs=js.slice(js.indexOf('async function loadAIPersonaJobs'),js.indexOf('async function runAIPersona'));
+    assert(personaJobs.includes("api('/api/watched'"),'人格调音台要读取监听群名称');
+    assert(personaJobs.includes('data-group-label='),'任务选项要带群名标签');
+    assert(personaJobs.includes("names.get(id)||''"),'任务选项要优先显示群昵称');
+    assert(!personaJobs.includes(".groups||'').slice(0,40)"),'任务选项不能只截断显示原始群 ID');
+    assert(card.includes('id="aiPersonaCorrection"'),'人格调音台要能输入号主真实回复');
+    assert(card.includes('id="aiPersonaCorrectBtn"'),'人格调音台要有写入风格按钮');
+    assert(card.includes('手动蒸馏')&&card.includes('不受学习开关影响'),'手动蒸馏要说明不受学习开关影响');
+    assert(js.includes("runBackground('/api/ai/persona-correction'"),'真实回复要提交到手动蒸馏接口');
+    assert(js.includes('function distillPersonaCorrection()'),'要有人格纠正蒸馏函数');
+    assert(js.includes('usePersonaCandidate('),'候选回复要能拿来对比');
   });
   await test('体检每条 finding 都能先征求同意再出修改计划',async()=>{
     assert(js.includes('需要 AI 帮你改吗？'),'finding 上要有征求同意的入口');
@@ -3524,6 +3560,18 @@ async function test(name,fn){
     assert(html.includes('id="kaWindowOn"')&&html.includes('id="kaWindowStart"')&&html.includes('id="kaWindowEnd"'),'保活中心要有总时间范围');
     assert(html.includes("window_enabled:Number")&&html.includes("window_start:$('#kaWindowStart').value"),'总时间范围要随设置保存');
     assert(backend.includes('def in_watch_window(')&&backend.includes('def next_window_start('),'后端要按总时间范围判断并推迟排期');
+  });
+  await test('长任务提交后台 job 并轮询到完成结果',async()=>{
+    ex("selectedAccount='bg-job';accountEpoch++");
+    const calls=[];app.api=async(p,o)=>{calls.push([p,o]);if(p==='/api/demo-long')return {ok:true,queued:true,job_id:'job-1'};if(p==='/api/jobs/job-1')return {ok:true,job:{status:'done',result:{ok:true,value:9}}};throw new Error('unexpected '+p)};
+    app.pageIsHidden=()=>false;
+    const data=await ex("runBackground('/api/demo-long',{x:1})");
+    assert.strictEqual(data.value,9);
+    assert.strictEqual(calls[0][0],'/api/demo-long');assert.strictEqual(calls[0][1]._background,true);assert.strictEqual(calls[0][1].body,'{"x":1}');
+    assert.strictEqual(calls[1][0],'/api/jobs/job-1');
+    assert(js.includes("runBackground('/api/ai/persona-preview'")&&js.includes("runBackground('/api/ai/persona-correction'"),'人格调音台要走后台');
+    assert(js.includes("runBackground('/api/autos/'+id+'/test'")&&js.includes("runBackground('/api/web-signins/'+id+'/run'"),'任务测试和网页签到要走后台');
+    assert(js.includes("runBackground('/api/ai/bulk-apply'")&&js.includes("runBackground('/api/ai/flock/skill/'+action")&&js.includes("runBackground('/api/ai/flock/study/layers'"),'批量应用、提炼和分层要走后台');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));

@@ -509,6 +509,7 @@ html[data-theme="light"] .nf-btn::before{box-shadow:inset 0 1px 0 #fff,inset 0 -
 .act-tabs{margin-top:2px}
 .act-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:18px;padding:0 6px;margin-left:8px;
   border-radius:999px;background:var(--acc);color:var(--on-acc,#0b0d12);font-size:11px;font-weight:700;line-height:1;vertical-align:1px}
+#tab-logs #actCenterCard .act-read{margin-left:2px;min-height:30px;padding:4px 9px;font-size:11.5px;flex:none}
 .act-list{margin-top:10px;display:flex;flex-direction:column}
 .act-day{font-size:11px;font-weight:600;color:var(--dim);letter-spacing:.04em;margin:12px 0 2px}
 .act-day:first-child{margin-top:2px}
@@ -591,6 +592,21 @@ html[data-theme="light"] .ai-orb{color:var(--acc);background:radial-gradient(cir
 
 /* 自动化任务卡：紧凑头部，详情默认收起 */
 .auto-card{padding:0;margin-bottom:9px;overflow:hidden}
+.emby-ka-head{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;user-select:none}
+.emby-ka-head:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.emby-ka-head .grow{flex:1;min-width:0}
+.emby-ka-arrow{width:15px;height:15px;stroke:var(--dim);fill:none;stroke-width:2;flex:none;transition:transform .18s}
+.emby-ka-card.open .emby-ka-arrow{transform:rotate(90deg)}
+.emby-ka-body{padding:0 12px 10px;border-top:1px solid var(--hair)}
+.emby-ka-body .auto-actions{margin:9px -12px 0}
+.emby-ka-body .cf-ai{margin:8px 0 0}
+.ka-fold-head{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+.ka-fold-head:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.ka-fold-head .grow{flex:1;min-width:0}
+.ka-fold-arrow{width:15px;height:15px;stroke:var(--dim);fill:none;stroke-width:2;flex:none;transition:transform .18s}
+.ka-fold-card.open .ka-fold-arrow{transform:rotate(90deg)}
+.ka-fold-body{border-top:1px solid var(--hair);margin-top:8px;padding-top:7px}
+.ka-fold-body .s{font-size:10px}
 .auto-tail{margin-left:auto;display:flex;align-items:center;gap:6px;flex:none}
 .auto-top .grow{flex:1 1 auto;min-width:0}
 .auto-top>input{flex:none}
@@ -1106,8 +1122,8 @@ section.act,.fold.open .fold-b{animation:none}
 }
 
 /* 品牌版本与更新提示 */
-.logo-copy{display:flex;min-width:0;flex-direction:column;line-height:1.12}.logo-title{white-space:nowrap}.logo-copy small{display:block!important;margin-top:4px;color:var(--dim);font-size:9px;font-weight:550;letter-spacing:.055em;white-space:nowrap}.logo #brandUpdate{color:var(--acc);font-weight:750}.logo #brandUpdate.hidden{display:none!important}
-@media(max-width:340px){.logo-copy small{font-size:8px;letter-spacing:0}.logo-title .brand-wordmark{height:13px}}
+.logo-copy{display:flex;min-width:0;flex-direction:column;line-height:1.12}.logo-title{white-space:nowrap}.logo-copy small{display:block!important;margin-top:4px;color:var(--dim);font-size:9px;font-weight:550;letter-spacing:.055em;white-space:nowrap;padding-left:5px}.logo #brandUpdate{color:var(--acc);font-weight:750}.logo #brandUpdate.hidden{display:none!important}
+@media(max-width:340px){.logo-copy small{font-size:8px;letter-spacing:0;padding-left:3.6px}.logo-title .brand-wordmark{height:13px}}
 
 /* ===== 顶部减重 / 底部托底（1.29.70） ===== */
 :root{--acc-line:#8fa957}
@@ -1418,6 +1434,9 @@ html[data-palette="capsule"][data-theme="dark"]{--brand-tile:#ffbd66;--brand-ink
 
 /* ---------- 通知开关（参考 uiverse.io/JkHuger/warm-panther-53 的凹槽滑块，颜色换成主题变量） ---------- */
 .uiv-switches{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.notify-test-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:7px}
+.notify-test-row .ghost{min-height:30px;padding:5px 10px;font-size:12px}
+.notify-test-row .hint{margin:0;font-size:11px;line-height:1.35}
 .uiv-row{display:flex;align-items:center;gap:12px;padding:9px 11px;border:1px solid var(--hair2);border-radius:12px;background:var(--panel2)}
 .uiv-copy{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
 .uiv-copy b{font-size:13px;font-weight:650;color:var(--txt)}
@@ -1630,9 +1649,15 @@ html[data-theme="dark"] #mAutoHub .mset-val.ok::before{width:5px;height:5px;back
 .series-done-note{color:var(--dim);font-size:12px;line-height:1.7;margin:12px 0 0}
 .series-done-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
 @media(max-width:700px){.series-done-modal{width:calc(100vw - 24px);max-width:calc(100vw - 24px);border-radius:18px}.series-done-box{padding:20px 16px 16px}.series-done-actions{flex-direction:column-reverse}.series-done-actions button{width:100%}}
-.ops-modal{position:fixed;inset:0;z-index:12000;width:100%;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;padding:18px;border:0;background:transparent;color:inherit;overflow:hidden;overscroll-behavior:contain;display:none;align-items:center;justify-content:center}
+.ops-modal{position:fixed;left:0;right:0;top:var(--ops-vt,0px);bottom:auto;z-index:12000;width:100%;height:var(--ops-vh,100dvh);max-width:none;max-height:none;margin:0;padding:18px;border:0;background:transparent;color:inherit;overflow:hidden;overscroll-behavior:contain;display:none;align-items:center;justify-content:center}
 .ops-modal[open]{display:flex}
 .ops-modal::backdrop{background:rgba(4,6,12,.62);backdrop-filter:blur(8px)}
+.ops-lightbox{position:fixed;inset:0;z-index:13000;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:max(12px,env(safe-area-inset-top)) 10px max(12px,env(safe-area-inset-bottom));border:0;background:rgba(0,0,0,.94);display:none;align-items:center;justify-content:center;overflow:hidden;overscroll-behavior:contain}
+.ops-lightbox[open]{display:flex}
+.ops-lightbox::backdrop{background:rgba(0,0,0,.94)}
+.ops-lightbox img{max-width:96vw;max-height:calc(100dvh - 28px);object-fit:contain;border-radius:9px;box-shadow:0 18px 60px rgba(0,0,0,.55);touch-action:pinch-zoom}
+.ops-lightbox-x{position:fixed;top:max(12px,env(safe-area-inset-top));right:14px;width:40px;height:40px;border:0;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;font-size:24px;line-height:1;cursor:pointer;outline:none}
+.ops-lightbox-x:focus-visible{box-shadow:0 0 0 2px #fff}
 html.ops-lock,html.ops-lock body{overflow:hidden!important;overscroll-behavior:none}
 .ops-shell{width:min(920px,100%);height:min(88vh,860px);max-height:100%;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--hair2);border-radius:20px;background:var(--panel);box-shadow:var(--sh-lg)}
 .ops-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--hair);background:linear-gradient(180deg,var(--panel2),var(--panel));flex:none}
@@ -1664,6 +1689,25 @@ html.ops-lock,html.ops-lock body{overflow:hidden!important;overscroll-behavior:n
 .ops-pro-state.ok{color:var(--ok)}
 .ops-pro summary::after{margin-left:8px}
 .ops-pro-body{padding-top:2px}
+.ops-perm-master{display:flex;gap:9px;align-items:flex-start;margin-top:10px;padding:10px;border:1px solid var(--acc-soft2);background:var(--acc-soft);border-radius:10px;cursor:pointer}
+.ops-perm-master input{width:auto;margin:2px 0 0;flex:none}
+.ops-perm-master b{display:block;color:var(--txt);font-size:12.5px}
+.ops-perm-master span{display:block;color:var(--dim);font-size:11px;line-height:1.6;margin-top:3px}
+.ops-access{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px;align-items:center}
+.ops-access label{display:inline-flex;align-items:center;gap:7px;min-height:38px;margin:0!important;padding:7px 12px;border:1px solid var(--hair2);border-radius:999px;background:var(--panel);cursor:pointer;font-size:12px;line-height:1.2}
+.ops-access label:has(input:checked){border-color:var(--acc-soft2);background:var(--acc-soft);color:var(--acc);font-weight:700}
+.ops-access input[type="radio"]{appearance:none;-webkit-appearance:none;width:16px!important;height:16px!important;min-width:16px;margin:0!important;padding:0!important;border:2px solid var(--hair2);border-radius:50%;background:transparent;flex:none;display:inline-block;vertical-align:middle;box-shadow:none}
+.ops-access input[type="radio"]:checked{border-color:var(--acc);background:var(--acc);box-shadow:inset 0 0 0 3px var(--panel)}
+.ops-access input[type="radio"]:focus-visible{outline:none;box-shadow:0 0 0 3px var(--acc-soft2),inset 0 0 0 3px var(--panel)}
+.ops-perm-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:9px}
+.ops-perm{display:flex;gap:7px;align-items:flex-start;padding:8px;border:1px solid var(--hair);border-radius:9px;background:var(--panel);cursor:pointer}
+.ops-perm.disabled{opacity:.55}
+.ops-perm input{width:auto;margin:2px 0 0;flex:none}
+.ops-perm b{display:block;font-size:12px;color:var(--txt);line-height:1.4}
+.ops-perm span{display:block;font-size:10.5px;color:var(--dim);line-height:1.5;margin-top:2px}
+.ops-perm em{display:inline-block;margin-left:4px;font-style:normal;font-size:9.5px;color:var(--warn);border:1px solid currentColor;border-radius:4px;padding:0 3px;vertical-align:1px}
+.ops-perm-note{margin-top:8px;font-size:11px;color:var(--dim);line-height:1.65}
+@media (max-width:640px){.ops-perm-grid{grid-template-columns:1fr}}
 .ops-msgs{flex:1;overflow:auto;padding:18px 16px 8px;display:flex;flex-direction:column;gap:14px;scroll-behavior:smooth}
 .ops-empty{margin:auto;text-align:center;max-width:520px;color:var(--sub);font-size:13px;line-height:1.8}
 .ops-empty b{display:block;color:var(--txt);font-size:18px;margin-bottom:6px}
@@ -1715,6 +1759,7 @@ html.ops-lock,html.ops-lock body{overflow:hidden!important;overscroll-behavior:n
 @media(max-width:700px){
   .ops-modal{padding:0;align-items:stretch}
   .ops-shell{width:100%;height:100%;max-height:none;border-radius:0;border:0}
+  .ops-compose textarea{font-size:16px}
   .ops-head{padding:12px 14px;padding-top:max(12px,env(safe-area-inset-top));gap:7px}
   .ops-head .ops-title{font-size:15px}
   .ops-head .ops-sub{font-size:10px}
@@ -3806,6 +3851,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <button class="btn addtask" type="button" onclick="openEmbyForm()">＋ 添加保号账号</button>
           <button class="ghost" type="button" onclick="openKaCenter()">保活中心</button>
         </div>
+        <div class="search" style="margin:0 0 10px">
+          <input type="search" id="embyKaSearch" placeholder="搜索账号名 / 站点地址 / 设备备注" autocomplete="off" enterkeyhint="search" oninput="onEmbyKaSearch(this.value)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+        </div>
         <div id="embyKaList"></div>
         <div class="empty" id="embyKaEmpty">暂无观看保号账号，点上面按钮添加</div>
         <div class="autof" id="embyForm"><div class="autof-card"><div class="autof-head"><b id="embyFormTitle">新增观看保号账号</b><button class="ghost" type="button" onclick="closeEmbyForm()">关闭</button></div>
@@ -3938,6 +3987,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         </div>
         <div class="hud-bars" id="kaHudBars" aria-hidden="true"></div>
         <div class="hud-foot"><span class="hud-dot"></span><span id="kaHudFoot">ESTABLISHING SECURE UPLINK</span></div>
+      </div>
+      <div class="search" style="margin:8px 0 2px">
+        <input type="search" id="kaSearch" placeholder="搜索账号 / 影片 / 状态" autocomplete="off" enterkeyhint="search" oninput="onKaSearch(this.value)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
       </div>
       <h3 class="fold-h" style="margin-top:14px"><span class="lbl">队列</span><span class="cnt" id="kaQueueCount">0</span></h3>
       <div id="kaQueue"></div>
@@ -4129,11 +4182,21 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="hint">读取 AI 水群任务对应群的最近上下文，生成 3 条候选回复，只展示不发送。候选会标注像主人程度、AI 味/风险和引用到的 skill.md / study.md 记忆。</div>
           <label for="aiPersonaJob">选择 AI 水群任务</label>
           <div class="flex" style="gap:8px;flex-wrap:wrap;align-items:end">
-            <select id="aiPersonaJob" style="flex:1;min-width:180px"></select>
+            <select id="aiPersonaJob" style="flex:1;min-width:180px" onchange="resetPersonaCorrection()"></select>
             <button type="button" class="ghost" onclick="loadAIPersonaJobs(true)">刷新任务</button>
             <button type="button" class="btn" id="aiPersonaBtn" onclick="runAIPersona()">生成候选</button>
           </div>
           <div id="aiPersonaResult" class="hint" role="status" aria-live="polite" style="margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+          <div id="aiPersonaCorrect" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--hair)">
+            <label for="aiPersonaCorrection">我本人会这样回复</label>
+            <textarea id="aiPersonaCorrection" rows="3" maxlength="800" placeholder="把 AI 候选改成你真正会发的话。提交后立即蒸馏进 skill.md 和 study.md，不受学习开关影响。" style="width:100%;min-height:92px;font-size:16px"></textarea>
+            <div class="flex" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+              <button type="button" class="btn" id="aiPersonaCorrectBtn" onclick="distillPersonaCorrection()">写入我的风格</button>
+              <span id="aiPersonaCandidateHint" class="hint">可先点候选上的「拿这条做对比」</span>
+            </div>
+            <div class="hint" style="margin-top:6px">手动蒸馏，不受学习/自动蒸馏开关影响；写入后下一次水群立即生效。</div>
+            <div id="aiPersonaCorrectResult" class="hint" role="status" aria-live="polite" style="margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -4276,7 +4339,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
       </div>
     </div>
     <div class="card fold log-entry" id="actCenterCard">
-      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>活动中心</span><span class="act-badge hidden" id="actUnread" aria-label="未读活动">0</span><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
+      <h3 class="fold-h" onclick="foldToggle(this)"><span class="lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>活动中心</span><span class="act-badge hidden" id="actUnread" aria-label="未读活动">0</span><button class="ghost act-read" type="button" id="actReadBtn" onclick="markActivityRead(event)">全部已读</button><svg class="arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></h3>
       <div class="fold-b">
         <div class="seg act-tabs" id="actTabs" role="tablist" aria-label="活动筛选">
           <button type="button" class="on" data-act="all" onclick="pickActFilter('all')">全部</button>
@@ -4284,7 +4347,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <button type="button" data-act="pending" onclick="pickActFilter('pending')">待确认</button>
         </div>
         <div id="actList" class="act-list" role="list"></div>
-        <div class="act-foot"><span class="hint" id="actHint">最近需要处理的任务结果集中在这里</span><button class="ghost" type="button" id="actReadBtn" onclick="markActivityRead()">全部已读</button></div>
+        <div class="act-foot"><span class="hint" id="actHint">最近需要处理的任务结果集中在这里</span></div>
       </div>
     </div>
     </div>
@@ -4542,9 +4605,17 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         <div class="fold-b">
           <label>Bark 推送(Bark Key 或完整 URL,如 https://api.day.app/xxxx)</label>
           <input type="text" id="sBark" placeholder="xxxx 或 https://api.day.app/xxxx">
+          <div class="notify-test-row">
+            <button type="button" class="ghost" onclick="testNotifyChannel('bark',this)">测试 Bark</button>
+            <span class="hint" id="barkTestState">使用已保存配置发送</span>
+          </div>
           <div class="flex">
             <div><label>Telegram Bot Token</label><input type="text" id="sBt" placeholder="123456:ABC..."></div>
             <div><label>接收 Chat ID</label><input type="text" id="sBc" placeholder="123456789"></div>
+          </div>
+          <div class="notify-test-row">
+            <button type="button" class="ghost" onclick="testNotifyChannel('tg',this)">测试 TG</button>
+            <span class="hint" id="tgTestState">使用已保存配置发送</span>
           </div>
           <div class="uiv-switches">
             <div class="uiv-row"><div class="uiv-copy"><b>成功时推送</b><small>单条成功即时提醒</small></div><button type="button" class="uiv-sw" id="sNok" role="switch" aria-checked="false" onclick="uivToggle(this)"></button></div>
@@ -6335,8 +6406,11 @@ function apiErrorMessage(data,status){
 }
 async function api(path,opts={}){
   const scoped=accountScoped(path), c=opts._account||accountContext();
+  const background=opts._background===true;
   const options={...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}};
   delete options._account;
+  delete options._background;
+  if(background)options.headers['X-Background-Job']='1';
   if(scoped)options.headers['X-Account-ID']=c.id||'default';
   if(scoped&&!isCurrentAccount(c))throw staleAccountError();
   try{
@@ -6358,6 +6432,41 @@ async function api(path,opts={}){
     }
     throw e;
   }
+}
+async function watchBackgroundJob(jobId,c,opts={}){
+  const interval=Math.max(600,Number(opts.interval)||1200);
+  return new Promise((resolve,reject)=>{
+    let timer=null,stopped=false,failures=0;
+    const finish=(fn,value)=>{if(stopped)return;stopped=true;if(timer){clearTimeout(timer);timer=null}fn(value)};
+    const tick=async()=>{
+      if(stopped)return;
+      if(typeof pageIsHidden==='function'&&pageIsHidden()){timer=setTimeout(tick,interval);return}
+      try{
+        const data=await api('/api/jobs/'+encodeURIComponent(jobId),{_account:c});
+        if(!isCurrentAccount(c))return finish(reject,staleAccountError());
+        const job=(data&&data.job)||{};
+        if(opts.onProgress)opts.onProgress(job);
+        failures=0;
+        if(job.status==='done')return finish(resolve,job.result||{});
+        if(job.status==='failed')return finish(reject,new Error(job.error||'后台任务失败'));
+        timer=setTimeout(tick,interval);
+      }catch(e){
+        if(!isCurrentAccount(c))return finish(reject,staleAccountError());
+        if(e&&e.staleAccount)return finish(reject,e);
+        failures++;
+        if(failures>=5)return finish(reject,e);
+        timer=setTimeout(tick,Math.min(5000,interval*failures));
+      }
+    };
+    tick();
+  });
+}
+async function runBackground(path,body,opts={}){
+  const c=opts._account||accountContext();
+  const data=await api(path,{method:'POST',_account:c,_background:true,
+    body:body===undefined?undefined:JSON.stringify(body)});
+  if(!data||!data.job_id)return data;
+  return await watchBackgroundJob(data.job_id,c,opts);
 }
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fmt(ts){const d=new Date(ts*1000);return (d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
@@ -6666,7 +6775,8 @@ function actJump(kind){
   const seg=document.getElementById('logSeg');
   if(seg&&seg.scrollIntoView)seg.scrollIntoView({behavior:'smooth',block:'center'});
 }
-function markActivityRead(){
+function markActivityRead(event){
+  if(event&&event.stopPropagation)event.stopPropagation();
   try{localStorage.setItem(actReadKey(),String(Date.now()))}catch(e){}
   renderActivityCenter();
   toast('活动已全部标记为已读');
@@ -8096,7 +8206,7 @@ function applyAIToolView(tool=readUiPref('tgp_ai_tool','draft')){
   if(value==='persona'&&!aiPersonaLoaded)loadAIPersonaJobs();
 }
 function switchAITool(tool){const value=AI_TOOLS.includes(tool)?tool:'draft';writeUiPref('tgp_ai_tool',value);applyAIToolView(value)}
-let aiBulkPlan=null, aiUpgradeMode='pre', aiPersonaLoaded=false, aiFindings=[];
+let aiBulkPlan=null, aiUpgradeMode='pre', aiPersonaLoaded=false, aiFindings=[], aiPersonaCandidates=[], aiPersonaCandidateIndex=-1;
 function aiSeverityText(value){return value==='error'?'高风险':value==='warn'?'需注意':'提示'}
 function aiFindingHtml(f,i){
   const ask=Number.isSafeInteger(f.task_id)&&f.severity!=='info'?`<button class="ghost" type="button" style="margin-top:7px" onclick="askAIFix(${i})">需要 AI 帮你改吗？</button>`:'';
@@ -8157,13 +8267,16 @@ async function previewAIBulk(){
 async function applyAIBulk(){
   if(!aiBulkPlan?.changes?.length){toast('先生成变更计划',1);return}
   if(!$('#aiBulkDirect')?.checked&&!confirm('应用这 '+aiBulkPlan.changes.length+' 个任务的修改？每个任务都会先保留快照。'))return;
+  const c=accountContext(),plan=aiBulkPlan,changes=plan.changes;
   const btn=$('#aiBulkApplyBtn');btn.disabled=true;btn.textContent='应用中…';
   try{
-    const d=await api('/api/ai/bulk-apply',{method:'POST',body:JSON.stringify({changes:aiBulkPlan.changes,confirm:true}),_account:accountContext()});
+    const d=await runBackground('/api/ai/bulk-apply',{changes,confirm:true},{_account:c});
+    if(!isCurrentAccount(c))return;
+    if(aiBulkPlan!==plan){toast('后台已应用上一份计划，任务列表已刷新');await loadAutos();return}
     const ok=d.applied||[],bad=d.failed||[];
     $('#aiBulkSummary').innerHTML=`<div><b>已应用 ${ok.length} 个任务</b>${bad.length?'，失败 '+bad.length+' 个':''}</div>`+bad.map(x=>`<div class="s" style="color:var(--err)">#${esc(String(x.task_id))}：${esc(x.error||'')}</div>`).join('')+(d.undo_token?`<button class="ghost" type="button" style="margin-top:8px" onclick="undoAIBulk('${d.undo_token}')">撤销本批</button>`:'');
     await loadAutos();
-  }catch(e){$('#aiBulkSummary').textContent=e.message||'应用失败';toast(e.message,1)}
+  }catch(e){if(isCurrentAccount(c)){$('#aiBulkSummary').textContent=e.message||'应用失败';toast(e.message,1)}}
   finally{btn.disabled=false;btn.textContent='应用变更'}
 }
 async function undoAIBulk(token){
@@ -8192,25 +8305,79 @@ async function runAIUpgrade(){
 async function loadAIPersonaJobs(force=false){
   if(aiPersonaLoaded&&!force)return;
   const sel=$('#aiPersonaJob');if(!sel)return;
+  if(force)resetPersonaCorrection();
+  const c=accountContext();
   sel.innerHTML='<option value="">读取中…</option>';
   try{
-    const d=await api('/api/ai/flock/jobs',{_account:accountContext()});
+    const [d,w]=await Promise.all([
+      api('/api/ai/flock/jobs',{_account:c}),
+      api('/api/watched',{_account:c}).catch(()=>null)
+    ]);
+    if(!isCurrentAccount(c))return;
+    const names=new Map(((w&&w.groups)||[]).map(g=>[String(g.chat_id),String(g.name||'')]));
     const jobs=(d.jobs||[]).filter(j=>Number.isSafeInteger(j.id));
-    sel.innerHTML=jobs.length?jobs.map(j=>`<option value="${j.id}">${esc(j.name||('AI 水群 #'+j.id))} · ${esc(String(j.groups||'').slice(0,40))}</option>`).join(''):'<option value="">还没有 AI 水群任务</option>';
+    sel.innerHTML=jobs.length?jobs.map(j=>{
+      const ids=String(j.groups||'').split(/[,，]/).map(x=>x.trim()).filter(Boolean);
+      const labels=ids.map(id=>names.get(id)||'').filter(Boolean);
+      const groupLabel=labels.length?(labels.slice(0,2).join('、')+(labels.length>2?` 等 ${labels.length} 群`:'')):(ids.length?'未命名群':'未选群');
+      return `<option value="${j.id}" data-group-label="${esc(groupLabel)}">${esc(j.name||('AI 水群 #'+j.id))} · ${esc(groupLabel)}</option>`;
+    }).join(''):'<option value="">还没有 AI 水群任务</option>';
     aiPersonaLoaded=true;
   }catch(e){sel.innerHTML='<option value="">读取失败</option>';toast(e.message,1)}
 }
 async function runAIPersona(){
-  const jobId=Number($('#aiPersonaJob')?.value||0);if(!jobId){toast('先选择一个 AI 水群任务',1);return}
-  const btn=$('#aiPersonaBtn');btn.disabled=true;btn.textContent='生成中…';$('#aiPersonaResult').textContent='正在读取群最近消息并生成候选…';
+  const sel=$('#aiPersonaJob'),jobId=Number(sel?.value||0);if(!jobId){toast('先选择一个 AI 水群任务',1);return}
+  const c=accountContext(),groupLabel=sel?.selectedOptions?.[0]?.dataset.groupLabel||'';
+  const btn=$('#aiPersonaBtn');btn.disabled=true;btn.textContent='生成中…';$('#aiPersonaResult').textContent='已提交后台生成候选，可切走；完成后回来查看…';
+  $('#aiPersonaCorrect').classList.add('hidden');$('#aiPersonaCorrectResult').textContent='';
+  aiPersonaCandidates=[];aiPersonaCandidateIndex=-1;
   try{
-    const d=await api('/api/ai/persona-preview',{method:'POST',body:JSON.stringify({job_id:jobId,limit:20}),_account:accountContext()});
-    let html=`<div><b>${esc(d.job?.name||'候选回复')}</b> · 读取 ${esc(String(d.context_count||0))} 条群消息 · 未发送</div>`;
-    html+=(d.candidates||[]).map((c,i)=>`<div class="item" style="margin:8px 0;padding:10px 12px;border:1px solid var(--hair);border-radius:9px"><div class="s"><b>候选 ${i+1}</b> · ${esc(c.tone||'')} · 像主人 ${esc(String(c.owner_score??0))} · AI 味 ${esc(String(c.ai_score??0))} · 重复度 ${esc(String(c.repeat_score??0))} · 风险 ${esc(c.risk||'')}</div><div style="margin-top:5px;white-space:pre-wrap">${esc(c.text||'')}</div>${c.reason?`<div class="s" style="margin-top:4px;color:var(--dim)">${esc(c.reason)}</div>`:''}</div>`).join('');
+    const d=await runBackground('/api/ai/persona-preview',{job_id:jobId,limit:20},{_account:c});
+    if(!isCurrentAccount(c)||Number($('#aiPersonaJob')?.value||0)!==jobId)return;
+    aiPersonaCandidates=Array.isArray(d.candidates)?d.candidates:[];
+    let html=`<div><b>${esc(d.job?.name||'候选回复')}</b>${groupLabel?' · '+esc(groupLabel):''} · 读取 ${esc(String(d.context_count||0))} 条群消息 · 未发送</div>`;
+    html+=aiPersonaCandidates.map((c,i)=>`<div class="item" style="margin:8px 0;padding:10px 12px;border:1px solid var(--hair);border-radius:9px"><div class="s"><b>候选 ${i+1}</b> · ${esc(c.tone||'')} · 像主人 ${esc(String(c.owner_score??0))} · AI 味 ${esc(String(c.ai_score??0))} · 重复度 ${esc(String(c.repeat_score??0))} · 风险 ${esc(c.risk||'')}</div><div style="margin-top:5px;white-space:pre-wrap">${esc(c.text||'')}</div>${c.reason?`<div class="s" style="margin-top:4px;color:var(--dim)">${esc(c.reason)}</div>`:''}<button type="button" class="ghost" style="margin-top:8px" onclick="usePersonaCandidate(${i})">拿这条做对比</button></div>`).join('');
     html+=`<div class="s" style="margin-top:6px">引用记忆：${(d.used_memory||[]).map(esc).join('、')||'无'}</div>`;
     $('#aiPersonaResult').innerHTML=html;
-  }catch(e){$('#aiPersonaResult').textContent=e.message||'生成失败';toast(e.message,1)}
+    $('#aiPersonaCorrect').classList.remove('hidden');
+    $('#aiPersonaCorrection').value='';
+    $('#aiPersonaCandidateHint').textContent='可先点候选上的「拿这条做对比」';
+  }catch(e){if(isCurrentAccount(c)&&Number($('#aiPersonaJob')?.value||0)===jobId){$('#aiPersonaResult').textContent=e.message||'生成失败';toast(e.message,1)}}
   finally{btn.disabled=false;btn.textContent='生成候选'}
+}
+function usePersonaCandidate(index){
+  const item=aiPersonaCandidates[index];if(!item)return;
+  aiPersonaCandidateIndex=index;
+  $('#aiPersonaCandidateHint').textContent=`正在对比候选 ${index+1}：在下面写你真正会发的话`;
+  const input=$('#aiPersonaCorrection');if(input){input.focus();input.scrollIntoView({block:'nearest'})}
+}
+function resetPersonaCorrection(){
+  aiPersonaCandidates=[];aiPersonaCandidateIndex=-1;
+  const box=$('#aiPersonaCorrect');if(box)box.classList.add('hidden');
+  const input=$('#aiPersonaCorrection');if(input)input.value='';
+  const result=$('#aiPersonaCorrectResult');if(result)result.textContent='';
+}
+async function distillPersonaCorrection(){
+  const sel=$('#aiPersonaJob'),jobId=Number(sel?.value||0),input=$('#aiPersonaCorrection'),btn=$('#aiPersonaCorrectBtn');
+  const text=String(input?.value||'').trim();
+  if(!jobId){toast('先选择一个 AI 水群任务',1);return}
+  if(text.length<2){toast('写一句你本人真正会发的话',1);input?.focus();return}
+  const candidate=aiPersonaCandidateIndex>=0?String(aiPersonaCandidates[aiPersonaCandidateIndex]?.text||''):'';
+  const c=accountContext();btn.disabled=true;btn.textContent='蒸馏中…';$('#aiPersonaCorrectResult').textContent='已提交后台写入，可切走；完成后回来查看…';
+  try{
+    const d=await runBackground('/api/ai/persona-correction',{job_id:jobId,correction:text,candidate},{_account:c});
+    if(!isCurrentAccount(c)||Number($('#aiPersonaJob')?.value||0)!==jobId)return;
+    let html='';
+    if(d.distilled&&d.style)html+=`<div><b>已写入 skill.md</b></div><div style="white-space:pre-wrap;margin-top:4px">${esc(d.style)}</div>`;
+    if(d.correction_saved)html+=`<div style="margin-top:6px"><b>已写入 study.md</b> · 这条群纠正会优先于旧记忆</div>`;
+    if(d.error)html+=`<div style="margin-top:6px;color:var(--warn)">风格蒸馏未完成：${esc(d.error)}。群纠正${d.correction_saved?'已保存':'未重复写入'}，可稍后重试。</div>`;
+    if(!html)html='没有写入新内容：这条纠正和现有记忆重复。';
+    html+='<div class="s" style="margin-top:6px;color:var(--dim)">手动蒸馏不受学习/自动蒸馏开关影响，下一次水群立即生效。</div>';
+    $('#aiPersonaCorrectResult').innerHTML=html;
+    input.value='';aiPersonaCandidateIndex=-1;
+    toast(d.distilled?'已蒸馏进我的风格':'纠正已保存，风格蒸馏未完成',d.distilled?0:1);
+  }catch(e){if(isCurrentAccount(c)&&Number($('#aiPersonaJob')?.value||0)===jobId){$('#aiPersonaCorrectResult').textContent=e.message||'写入失败';toast(e.message,1)}}
+  finally{btn.disabled=false;btn.textContent='写入我的风格'}
 }
 
 async function loadAutos(){
@@ -8296,17 +8463,18 @@ async function saveWebSignin(){
 }
 async function runWebSignin(id,btn){
   if(webRunBusy.has(id))return;
-  const st=runButton(btn);
-  webRunBusy.add(id);renderWebSignins();
+  const c=accountContext(),st=runButton(btn);
+  webRunBusy.add(id);renderWebSignins();toast('已提交后台签到，可切走；完成后回来查看');
   try{
-    const d=await api('/api/web-signins/'+id+'/run',{method:'POST'});
+    const d=await runBackground('/api/web-signins/'+id+'/run',undefined,{_account:c});
+    if(!isCurrentAccount(c))return;
     const r=d.result||{};
     if(r.already){if(st)st.done('已签到');toast('今日已签到'+(r.balance?(' · 余额 '+r.balance):''))}
     else if(r.ok){if(st)st.done('签到成功');toast('签到成功'+(r.points?(' · +'+r.points):'')+(r.balance?(' · 余额 '+r.balance):''))}
     else {if(st)st.fail('失败');toast('失败：'+(r.message||'未知'),1)}
     await loadWebSignins();
-  }catch(e){if(st)st.fail('执行失败');toast(e.message||'执行失败',1)}
-  finally{webRunBusy.delete(id);renderWebSignins()}
+  }catch(e){if(isCurrentAccount(c)){if(st)st.fail('执行失败');toast(e.message||'执行失败',1)}}
+  finally{webRunBusy.delete(id);if(isCurrentAccount(c))renderWebSignins()}
 }
 async function toggleWebSignin(id){
   try{await api('/api/web-signins/'+id+'/toggle',{method:'POST'});await loadWebSignins()}
@@ -8933,9 +9101,11 @@ async function installCfEnv(target){
 }
 // ---------- 观看保号 ----------
 var embyAccounts=[],embyTemplates=[],embyEditingId=null,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={},embySeriesDoneShown=false;
+var embyKaQuery='',embyKaExpanded=new Set(),embyKaAccount='';
 var embySearchAccountId=null,embySearchSeq=0,embySearchBusy=false,embySearchMode='play';
 var kaIntro=null,kaIntroSeq=0,kaPreviewStep=-1,kaOutro=null,kaOutroSeq=0,kaSeenRun=null;
 var kaPendingAccount='',kaPendingAt=0;
+var kaQuery='',kaData=null,kaSchedExpanded=new Set(),kaQueueExpanded=new Set();
 var KA_INTRO_MS=10000,KA_OUTRO_MS=5000;
 function embyFmt(ts){return ts?fmt(ts):'—'}
 function embyRel(ts){
@@ -8952,6 +9122,12 @@ async function loadEmbyTemplates(){
   sel.innerHTML='<option value="">自定义 / 使用全局默认</option>'+embyTemplates.map(t=>`<option value="${esc(t.key)}">${esc(t.name)} · ${esc(t.client)}/${esc(t.version)}</option>`).join('');
 }
 async function loadEmbyAccounts(){
+  const c=accountContext();
+  const accountKey=String((c&&c.id)||'default');
+  if(embyKaAccount!==accountKey){
+    embyKaAccount=accountKey;embyKaQuery='';embyKaExpanded.clear();
+    const search=$('#embyKaSearch');if(search)search.value='';
+  }
   try{const d=await api('/api/emby/accounts');embyAccounts=d.accounts||[]}
   catch(e){if(!embyAccounts.length&&!e.staleAccount)toast(e.message||'读取观看保号账号失败',1);renderEmbyAccounts();return}
   renderEmbyAccounts();
@@ -9024,38 +9200,59 @@ function maybeShowEmbySeriesDone(){
   body.innerHTML=done.map(a=>`<div class="series-done-item"><b>${esc(a.name)}</b><br>《${esc(a.series_done_name||'未命名')}》最后一集已播放完成，没有下一集。任务已自动切回「最新入库」。</div>`).join('');
   if(typeof dlg.showModal==='function'&&!dlg.open)dlg.showModal();
 }
+function onEmbyKaSearch(value){
+  embyKaQuery=String(value||'').trim().toLowerCase();
+  renderEmbyAccounts();
+}
 function renderEmbyAccounts(){
   const box=$('#embyKaList');if(!box)return;
-  $('#embyKaCount').textContent=embyAccounts.length;if(typeof updateAutoHub==='function')updateAutoHub();
-  $('#embyKaEmpty').style.display=embyAccounts.length?'none':'block';
-  box.innerHTML=embyAccounts.map(a=>{
-    const [tone,label]=embyState(a);
-    return `<div class="card auto-card">
-      <div class="auto-top">
+  const query=embyKaQuery;
+  const list=query?embyAccounts.filter(a=>[a.name,a.base_url,a.client,a.device,a.remark,a.device_id]
+    .some(v=>String(v||'').toLowerCase().includes(query))):embyAccounts;
+  $('#embyKaCount').textContent=query?list.length+'/'+embyAccounts.length:embyAccounts.length;
+  if(typeof updateAutoHub==='function')updateAutoHub();
+  const empty=$('#embyKaEmpty');
+  empty.style.display=list.length?'none':'block';
+  empty.textContent=embyAccounts.length?'没有匹配的保号账号':'暂无观看保号账号，点上面按钮添加';
+  box.innerHTML=list.map(a=>{
+    const [tone,label]=embyState(a),open=embyKaExpanded.has(String(a.id));
+    return `<div class="card auto-card emby-ka-card${open?' open':''}">
+      <div class="emby-ka-head" data-emby-toggle="${a.id}" role="button" tabindex="0" aria-expanded="${open}">
         <div class="grow"><div class="auto-title" title="${esc(a.base_url)}">${esc(a.name)}</div>
-          <div class="s" style="font-size:10px">${esc(a.base_url)} · ${esc(a.client||'')}/${esc(a.version||'')} · ${esc(a.device||'')} · ID ${esc(String(a.device_id||'').slice(0,8))}…</div>
-          <div class="s" style="font-size:10px">间隔上限 ${esc(String(a.interval_days))} 天（实际 ${esc(String(a.interval_days/2))}~${esc(String(a.interval_days))} 天随机） · 拉流 ${esc(embyCapText(a))} · 弱网 ${esc(embyFeatureState(a.weak_net_mode,a.next_weak_net))} · 拉进度 ${esc(embyFeatureState(a.seek_mode,a.next_seek))} · 结尾 ${esc(embyEndingState(a.ending_action,a.next_ending_action))}${a.mode==='probe'?' · 仅探测':''}</div>
-          <div class="s" style="font-size:10px">${esc(embyWatchText(a))}</div>
-          <div class="s" style="font-size:10px">${esc(embyDurationText(a))}</div>
           <div class="s" style="font-size:10px">${a.enabled&&a.next_run_at?'下次观看 '+embyFmt(a.next_run_at)+'（'+embyRel(a.next_run_at)+'）':'未排期'}</div>
-          ${a.last_detail?`<div class="s" style="font-size:10px">${esc(a.last_detail)}</div>`:''}
-          <div class="s" style="font-size:10px;margin-top:2px">${a.last_run_at?('最近执行 '+embyFmt(a.last_run_at)):'尚未执行'}</div>
         </div>
-        <div class="auto-tail"><span class="tag ${tone}">${esc(label)}</span></div>
+        <div class="auto-tail"><span class="tag ${tone}">${esc(label)}</span>
+          <svg class="emby-ka-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
       </div>
-      <div class="auto-actions">
-        <button type="button" class="ghost" data-emby-action="run" data-emby-id="${a.id}" ${a.enabled?'':'disabled'}>立即观看</button>
-        <button type="button" class="ghost" data-emby-action="search" data-emby-id="${a.id}">搜索观看</button>
-        <button type="button" class="ghost" data-emby-action="probe" data-emby-id="${a.id}">只测连通</button>
-        <button type="button" class="ghost" data-emby-action="aidiag" data-emby-id="${a.id}">AI 排障</button>
-        <button type="button" class="ghost" data-emby-action="toggle" data-emby-id="${a.id}">${a.enabled?'停用':'启用'}</button>
-        <button type="button" class="ghost" data-emby-action="edit" data-emby-id="${a.id}">编辑</button>
-        <button type="button" class="danger" data-emby-action="delete" data-emby-id="${a.id}">删除</button>
+      <div class="emby-ka-body"${open?'':' hidden'}>
+        <div class="s" style="font-size:10px">${esc(a.base_url)} · ${esc(a.client||'')}/${esc(a.version||'')} · ${esc(a.device||'')} · ID ${esc(String(a.device_id||'').slice(0,8))}…</div>
+        <div class="s" style="font-size:10px">间隔上限 ${esc(String(a.interval_days))} 天（实际 ${esc(String(a.interval_days/2))}~${esc(String(a.interval_days))} 天随机） · 拉流 ${esc(embyCapText(a))} · 弱网 ${esc(embyFeatureState(a.weak_net_mode,a.next_weak_net))} · 拉进度 ${esc(embyFeatureState(a.seek_mode,a.next_seek))} · 结尾 ${esc(embyEndingState(a.ending_action,a.next_ending_action))}${a.mode==='probe'?' · 仅探测':''}</div>
+        <div class="s" style="font-size:10px">${esc(embyWatchText(a))}</div>
+        <div class="s" style="font-size:10px">${esc(embyDurationText(a))}</div>
+        <div class="s" style="font-size:10px">${a.enabled&&a.next_run_at?'下次观看 '+embyFmt(a.next_run_at)+'（'+embyRel(a.next_run_at)+'）':'未排期'}</div>
+        ${a.last_detail?`<div class="s" style="font-size:10px">${esc(a.last_detail)}</div>`:''}
+        <div class="s" style="font-size:10px;margin-top:2px">${a.last_run_at?('最近执行 '+embyFmt(a.last_run_at)):'尚未执行'}</div>
+        <div class="auto-actions">
+          <button type="button" class="ghost" data-emby-action="run" data-emby-id="${a.id}" ${a.enabled?'':'disabled'}>立即观看</button>
+          <button type="button" class="ghost" data-emby-action="search" data-emby-id="${a.id}">搜索观看</button>
+          <button type="button" class="ghost" data-emby-action="probe" data-emby-id="${a.id}">只测连通</button>
+          <button type="button" class="ghost" data-emby-action="aidiag" data-emby-id="${a.id}">AI 排障</button>
+          <button type="button" class="ghost" data-emby-action="toggle" data-emby-id="${a.id}">${a.enabled?'停用':'启用'}</button>
+          <button type="button" class="ghost" data-emby-action="edit" data-emby-id="${a.id}">编辑</button>
+          <button type="button" class="danger" data-emby-action="delete" data-emby-id="${a.id}">删除</button>
+        </div>
+        <div class="cf-ai" id="embyAi${a.id}" ${embyAiCache[String(a.id)]?'':'hidden'}>${embyAiCache[String(a.id)]||''}</div>
       </div>
-      <div class="cf-ai" id="embyAi${a.id}" ${embyAiCache[String(a.id)]?'':'hidden'}>${embyAiCache[String(a.id)]||''}</div>
     </div>`;
   }).join('');
   box.onclick=e=>{
+    const head=e.target.closest('[data-emby-toggle]');
+    if(head){
+      const key=String(head.dataset.embyToggle);
+      if(embyKaExpanded.has(key))embyKaExpanded.delete(key);else embyKaExpanded.add(key);
+      renderEmbyAccounts();
+      return;
+    }
     const btn=e.target.closest('[data-emby-action]');if(!btn)return;
     const id=Number(btn.dataset.embyId),action=btn.dataset.embyAction;
     if(action==='run')runEmbyAccount(id,false,btn);
@@ -9066,6 +9263,10 @@ function renderEmbyAccounts(){
     else if(action==='toggle')toggleEmbyAccount(id);
     else if(action==='edit')openEmbyForm(id);
     else if(action==='delete')delEmbyAccount(id);
+  };
+  box.onkeydown=e=>{
+    const head=e.target.closest('[data-emby-toggle]');
+    if(head&&(e.key==='Enter'||e.key===' ')){e.preventDefault();head.click();}
   };
   box.querySelectorAll('[data-ai-chat]').forEach(aiChatRefresh);
   maybeShowEmbySeriesDone();
@@ -9224,7 +9425,9 @@ async function saveEmbyAccount(){
     notify_mode:$('#eNotify').value,
     enabled:$('#eEnabled').checked?1:0
   };
-  if(!body.template_key){
+  if(body.template_key){
+    body.device_id=$('#eDeviceId').value.trim();
+  }else{
     body.client=$('#eClient').value.trim();body.version=$('#eVersion').value.trim();
     body.device=$('#eDevice').value.trim();body.ua=$('#eUa').value.trim();
     body.device_id=$('#eDeviceId').value.trim();
@@ -9487,6 +9690,8 @@ async function kaLastItem(accountId){
 function openKaCenter(){
   if(kaOutro)kaCancelOutro();
   kaSeenRun=null;
+  kaQuery='';kaSchedExpanded.clear();kaQueueExpanded.clear();
+  const search=$('#kaSearch');if(search)search.value='';
   $('#kaCenter').classList.add('show');
   loadEmbyAccounts();
   refreshKaCenter();loadKaHistory();
@@ -9775,22 +9980,70 @@ async function refreshKaCenter(){
   kaPlaySync(live);
   kaHudSync(live);
   if(!live.running&&!kaIntro&&!kaOutro&&!kaPendingAccount&&sched.length)kaScheduleSync(sched[0]);
-  $('#kaScheduleCount').textContent=sched.length;
-  $('#kaSchedule').innerHTML=sched.length?sched.map(a=>`<div class="card auto-card" style="padding:10px">
-      <div class="auto-top"><div class="grow"><div class="auto-title">${esc(a.name)}</div>
-      <div class="s" style="font-size:10px">${embyFmt(a.next_run_at)} · ${embyRel(a.next_run_at)}</div>
-      <div class="s" style="font-size:10px">弱网 ${esc(embyFeatureState(a.weak_net_mode,a.next_weak_net))} · 拉进度 ${esc(embyFeatureState(a.seek_mode,a.next_seek))} · 结尾 ${esc(embyEndingState(a.ending_action,a.next_ending_action))}</div></div></div></div>`).join(''):'<div class="hint">还没有排期，添加账号后会自动生成</div>';
-  $('#kaQueueCount').textContent=q.length;
-  $('#kaQueue').innerHTML=q.length?q.map(j=>`<div class="card auto-card" style="padding:10px">
-      <div class="auto-top"><div class="grow"><div class="auto-title">${esc(j.account_name||('账号 '+j.account_id))}</div>
-      <div class="s" style="font-size:10px">${esc(j.kind==='auto'?'定时':(j.kind==='probe'?'连通测试':'手动'))} · ${esc(j.status==='running'?'执行中':'排队中')}${j.status==='waiting'&&j.target_item_name?' · 指定《'+esc(j.target_item_name)+'》':''}${j.started_at?' · 开始 '+embyFmt(j.started_at):''}</div></div>
-      <div class="auto-tail"><button type="button" class="ghost" data-ka-cancel="${j.id}">取消</button></div></div></div>`).join(''):'<div class="hint">队列为空</div>';
-  $('#kaQueue').onclick=e=>{const b=e.target.closest('[data-ka-cancel]');if(b)cancelKaJob(Number(b.dataset.kaCancel))};
+  kaData=d;
+  renderKaLists();
   if(document.activeElement!==$('#kaConc'))$('#kaConc').value=cfg.concurrency||1;
   if(document.activeElement!==$('#kaRetry'))$('#kaRetry').value=cfg.retry_hours||4;
   if(document.activeElement!==$('#kaWindowOn'))$('#kaWindowOn').value=cfg.window_enabled?'1':'0';
   if(document.activeElement!==$('#kaWindowStart'))$('#kaWindowStart').value=cfg.window_start||'01:00';
   if(document.activeElement!==$('#kaWindowEnd'))$('#kaWindowEnd').value=cfg.window_end||'06:00';
+}
+function onKaSearch(value){
+  kaQuery=String(value||'').trim().toLowerCase();
+  renderKaLists();
+}
+function renderKaLists(){
+  const d=kaData;if(!d)return;
+  const q=d.queue||[],accounts=d.accounts||[],query=kaQuery;
+  const hit=(values)=>!query||values.some(v=>String(v||'').toLowerCase().includes(query));
+  const allSched=accounts.filter(a=>a.enabled&&a.next_run_at).sort((x,y)=>x.next_run_at-y.next_run_at);
+  const sched=allSched.filter(a=>hit([a.name,a.base_url,embyState(a)[1]]));
+  const queue=q.filter(j=>hit([j.account_name,j.target_item_name,j.kind,j.status]));
+  $('#kaScheduleCount').textContent=query?sched.length+'/'+allSched.length:allSched.length;
+  $('#kaSchedule').innerHTML=sched.length?sched.map(a=>{
+    const [tone,label]=embyState(a),key=String(a.id),open=kaSchedExpanded.has(key);
+    return `<div class="card auto-card ka-fold-card${open?' open':''}" style="padding:10px">
+      <div class="ka-fold-head" data-ka-sched-toggle="${a.id}" role="button" tabindex="0" aria-expanded="${open}">
+        <div class="grow"><div class="auto-title">${esc(a.name)}</div>
+          <div class="s" style="font-size:10px">${embyFmt(a.next_run_at)} · ${embyRel(a.next_run_at)}</div></div>
+        <div class="auto-tail"><span class="tag ${tone}">${esc(label)}</span>
+          <svg class="ka-fold-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+      </div>
+      <div class="ka-fold-body"${open?'':' hidden'}>
+        <div class="s">弱网 ${esc(embyFeatureState(a.weak_net_mode,a.next_weak_net))} · 拉进度 ${esc(embyFeatureState(a.seek_mode,a.next_seek))} · 结尾 ${esc(embyEndingState(a.ending_action,a.next_ending_action))}</div>
+        <div class="s">${esc(a.base_url||'')}${a.last_detail?' · '+esc(a.last_detail):''}</div>
+      </div>
+    </div>`;
+  }).join(''):`<div class="hint">${query&&allSched.length?'没有匹配的排期':'还没有排期，添加账号后会自动生成'}</div>`;
+  $('#kaQueueCount').textContent=query?queue.length+'/'+q.length:q.length;
+  $('#kaQueue').innerHTML=queue.length?queue.map(j=>{
+    const key=String(j.id),open=kaQueueExpanded.has(key);
+    return `<div class="card auto-card ka-fold-card${open?' open':''}" style="padding:10px">
+      <div class="ka-fold-head" data-ka-queue-toggle="${j.id}" role="button" tabindex="0" aria-expanded="${open}">
+        <div class="grow"><div class="auto-title">${esc(j.account_name||('账号 '+j.account_id))}</div>
+          <div class="s" style="font-size:10px">${esc(j.kind==='auto'?'定时':(j.kind==='probe'?'连通测试':'手动'))} · ${esc(j.status==='running'?'执行中':'排队中')}${j.status==='waiting'&&j.target_item_name?' · 指定《'+esc(j.target_item_name)+'》':''}</div></div>
+        <div class="auto-tail"><button type="button" class="ghost" data-ka-cancel="${j.id}">取消</button>
+          <svg class="ka-fold-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+      </div>
+      <div class="ka-fold-body"${open?'':' hidden'}>
+        <div class="s">任务 #${esc(String(j.id))}${j.started_at?' · 开始 '+embyFmt(j.started_at):''}</div>
+        <div class="s">${j.target_item_name?'指定影片：'+esc(j.target_item_name):'未指定影片'}</div>
+      </div>
+    </div>`;
+  }).join(''):`<div class="hint">${query&&q.length?'没有匹配的队列任务':'队列为空'}</div>`;
+  const toggle=(e,attr,set)=>{
+    const head=e.target.closest('['+attr+']');if(!head)return true;
+    const key=String(head.getAttribute(attr));if(set.has(key))set.delete(key);else set.add(key);
+    renderKaLists();return false;
+  };
+  $('#kaSchedule').onclick=e=>toggle(e,'data-ka-sched-toggle',kaSchedExpanded);
+  $('#kaQueue').onclick=e=>{const b=e.target.closest('[data-ka-cancel]');if(b){cancelKaJob(Number(b.dataset.kaCancel));return} toggle(e,'data-ka-queue-toggle',kaQueueExpanded)};
+  const keyToggle=(e,attr,set)=>{
+    const head=e.target.closest('['+attr+']');
+    if(head&&(e.key==='Enter'||e.key===' ')){e.preventDefault();const key=String(head.getAttribute(attr));if(set.has(key))set.delete(key);else set.add(key);renderKaLists();}
+  };
+  $('#kaSchedule').onkeydown=e=>keyToggle(e,'data-ka-sched-toggle',kaSchedExpanded);
+  $('#kaQueue').onkeydown=e=>keyToggle(e,'data-ka-queue-toggle',kaQueueExpanded);
 }
 async function cancelKaJob(id){
   try{await api('/api/emby/keepalive/cancel/'+id,{method:'POST'});toast('已取消');await refreshKaCenter()}
@@ -10981,9 +11234,9 @@ async function runAuto(id,btn){
 async function testAuto(id){
   const a=autos.find(x=>x.id===id),c=accountContext();if(!a||!['scheduled_register','link_register','code_register'].includes(a.type)||autoTestBusy.has(id))return;
   if(!window.confirm('测试会立即真实发送、点击和提交配置，但不会消耗正式计划。确定测试「'+String(a.name||id)+'」？'))return;
-  autoTestBusy.add(id);renderAutoList(a.type);
+  autoTestBusy.add(id);renderAutoList(a.type);toast('测试已提交后台，可切走；完成后结果会写入日志');
   try{
-    const d=await api('/api/autos/'+id+'/test',{method:'POST',_account:c});if(!isCurrentAccount(c))return;
+    const d=await runBackground('/api/autos/'+id+'/test',undefined,{_account:c});if(!isCurrentAccount(c))return;
     toast(d.ok?'测试流程成功，请查看日志':'测试流程未成功，请查看日志',d.ok?0:1);await loadAutos();
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
   finally{if(isCurrentAccount(c)){autoTestBusy.delete(id);renderAutoList(a.type)}}
@@ -13842,7 +14095,7 @@ async function saveFlockSkill(){
   if((body.flock_learning_enabled||body.flock_learning_unlimited||body.flock_deep_learning_enabled)&&!body.flock_learning_groups)return toast('开启学习模式前请选择学习群',1);if((body.flock_learning_enabled||body.flock_learning_unlimited||body.flock_deep_learning_enabled||body.flock_skill_distill_enabled)&&!aiProviders.some(provider=>provider.enabled))return toast('请先到设置添加并启用 AI API',1);if((body.flock_learning_enabled||body.flock_learning_unlimited||body.flock_deep_learning_enabled||body.flock_skill_distill_enabled||body.flock_learning_provider_ids)&&!selectedAIProvidersEnabled(body.flock_learning_provider_ids))return toast('学习只能选择已启用的 AI API',1);if(!validBeijingWindow(body.flock_learning_unlimited,body.flock_learning_unlimited_start,body.flock_learning_unlimited_end,'鲸鱼模式')||!validBeijingWindow(body.flock_deep_learning_enabled,body.flock_deep_learning_start,body.flock_deep_learning_end,'深度学习'))return;if(!/^\d{2}:\d{2}$/.test(body.flock_learning_start)||!/^\d{2}:\d{2}$/.test(body.flock_learning_end)||body.flock_learning_start>=body.flock_learning_end||!/^\d{2}:\d{2}$/.test(body.flock_skill_upload_time)||!/^\d{2}:\d{2}$/.test(body.flock_skill_distill_time))return toast('请检查学习、提炼与上传时间',1);
   waterAISkillBusy=true;$('#waterAiSkillSave').disabled=true;try{await api('/api/ai/flock/skill',{method:'PUT',body:JSON.stringify(body),_account:c});if(!isCurrentAccount(c))return;$('#waterAiSkillStatus').textContent='学习设置已保存';await loadFlockSkill()}catch(e){if(isCurrentAccount(c))$('#waterAiSkillStatus').textContent='保存失败：'+e.message}finally{if(isCurrentAccount(c)){waterAISkillBusy=false;$('#waterAiSkillSave').disabled=false}}
 }
-async function runFlockSkillAction(action){const state={'learn-now':['#waterAiLearnNow','正在学习…','学习完成','学习失败：'],'distill-now':['#waterAiDistillNow','正在提炼…','提炼完成','提炼失败：'],'upload-now':['#waterAiUploadNow','正在上传…','上传完成','上传失败：']}[action];if(waterAISkillBusy||!state)return;const c=accountContext(),button=$(state[0]);waterAISkillBusy=true;button.disabled=true;$('#waterAiSkillStatus').textContent=state[1];if(action==='learn-now')renderFlockLearningStatus({learning_state:'learning'});try{const d=await api('/api/ai/flock/skill/'+action,{method:'POST',_account:c});if(!isCurrentAccount(c))return;if(action==='learn-now'&&d.queued===true){renderFlockLearningStatus({learning_state:'queued'});$('#waterAiSkillStatus').textContent='学习已排队，状态将自动刷新';return}$('#waterAiSkillStatus').textContent=action==='learn-now'&&d.learned===false?'当前没有可学习样本':action==='distill-now'&&d.distilled===false?'当前没有需要提炼的生成记忆':state[2];await loadFlockSkill()}catch(e){if(isCurrentAccount(c)){renderFlockLearningStatus({learning_state:'error',last_error:e.message});$('#waterAiSkillStatus').textContent=state[3]+e.message}}finally{if(isCurrentAccount(c)){waterAISkillBusy=false;button.disabled=false}}}
+async function runFlockSkillAction(action){const state={'learn-now':['#waterAiLearnNow','正在学习…','学习完成','学习失败：'],'distill-now':['#waterAiDistillNow','正在提炼…','提炼完成','提炼失败：'],'upload-now':['#waterAiUploadNow','正在上传…','上传完成','上传失败：']}[action];if(waterAISkillBusy||!state)return;const c=accountContext(),button=$(state[0]);waterAISkillBusy=true;button.disabled=true;$('#waterAiSkillStatus').textContent=action==='distill-now'?'已提交后台提炼，可切走；完成后回来查看':state[1];if(action==='learn-now')renderFlockLearningStatus({learning_state:'learning'});try{const d=await runBackground('/api/ai/flock/skill/'+action,undefined,{_account:c});if(!isCurrentAccount(c))return;if(action==='learn-now'&&d.queued===true){renderFlockLearningStatus({learning_state:'queued'});$('#waterAiSkillStatus').textContent='学习已排队，状态将自动刷新';return}$('#waterAiSkillStatus').textContent=action==='learn-now'&&d.learned===false?'当前没有可学习样本':action==='distill-now'&&d.distilled===false?'当前没有需要提炼的生成记忆':state[2];await loadFlockSkill()}catch(e){if(isCurrentAccount(c)){renderFlockLearningStatus({learning_state:'error',last_error:e.message});$('#waterAiSkillStatus').textContent=state[3]+e.message}}finally{if(isCurrentAccount(c)){waterAISkillBusy=false;button.disabled=false}}}
 async function runFlockSkillExam(){if(waterAISkillBusy)return;const c=accountContext(),button=$('#waterAiSkillExam'),result=$('#waterAiSkillExamResult');waterAISkillBusy=true;button.disabled=true;result.textContent='正在生成 5 项学习验收…';try{const d=await api('/api/ai/flock/skill/exam',{method:'POST',_account:c});if(!isCurrentAccount(c))return;const value=d.answers??d.answer??d.result??d.text,lines=Array.isArray(value)?value.map((item,index)=>(index+1)+'. '+(typeof item==='string'?item:String(item?.answer??item?.text??item?.value??JSON.stringify(item)))):String(value||'');result.textContent=lines||'验收未返回答案';$('#waterAiSkillStatus').textContent='学习验收完成；未修改 skill.md'}catch(e){if(isCurrentAccount(c)){result.textContent='验收失败：'+e.message;$('#waterAiSkillStatus').textContent='学习验收失败：'+e.message}}finally{if(isCurrentAccount(c)){waterAISkillBusy=false;button.disabled=false}}}
 function clearFlockSkillFile(){waterAISkillFileVersion++;waterAISkillDraft=null;if(waterAISkillReader){const reader=waterAISkillReader;waterAISkillReader=null;try{reader.abort()}catch(e){}}$('#waterAiSkillFile').value='';$('#waterAiSkillImport').disabled=true}
 function readFlockSkillFile(){
@@ -13859,7 +14112,7 @@ async function importStudy(){const draft=waterAIStudyDraft;if(waterAISkillBusy||
 async function exportStudy(){if(waterAISkillBusy)return;const c=accountContext();waterAISkillBusy=true;$('#waterAiStudyExport').disabled=true;$('#waterAiSkillStatus').textContent='正在导出 study.md…';try{const response=await fetch('/api/ai/flock/study/export',{headers:{'X-Account-ID':c.id||'default'}});if(!isCurrentAccount(c))return;if(response.status===401){requireAuth();throw new Error('未登录面板')}if(!response.ok)throw new Error(apiErrorMessage(await response.json().catch(()=>({})),response.status));const blob=await response.blob();if(!isCurrentAccount(c))return;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='study.md';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('#waterAiSkillStatus').textContent='study.md 已导出'}catch(e){if(isCurrentAccount(c))$('#waterAiSkillStatus').textContent='导出失败：'+e.message}finally{if(isCurrentAccount(c)){waterAISkillBusy=false;$('#waterAiStudyExport').disabled=false}}}
 async function loadStudyLayers(){const c=accountContext();try{const data=await api('/api/ai/flock/study/layers',{_account:c});if(!isCurrentAccount(c))return;const box=$('#studyLayerEnabled');if(box)box.checked=!!data.enabled;const s=$('#studyLayerStatus');if(s)s.textContent='原始 '+Number(data.detail||0)+' 条 · 主题摘要 '+Number(data.summary||0)+' 条 · 知识页 '+Number(data.page||0)+' 页 · 纠正 '+Number(data.correction||0)+' 条'}catch(e){const s=$('#studyLayerStatus');if(s)s.textContent='分层状态读取失败：'+e.message}}
 async function toggleStudyLayers(){const c=accountContext(),on=$('#studyLayerEnabled').checked?1:0;try{await api('/api/ai/flock/study/layers',{method:'POST',body:JSON.stringify({enabled:on,run:false}),_account:c});const s=$('#studyLayerStatus');if(s&&isCurrentAccount(c))s.textContent=on?'已开启：学习后自动分层':'已关闭自动分层'}catch(e){if(isCurrentAccount(c))toast('切换失败：'+e.message,1)}}
-async function runStudyLayers(){const c=accountContext(),btn=$('#studyLayerRun');if(!btn||btn.disabled)return;btn.disabled=true;$('#studyLayerStatus').textContent='正在分层整理…';try{const data=await api('/api/ai/flock/study/layers',{method:'POST',body:'{}',_account:c});if(!isCurrentAccount(c))return;$('#studyLayerStatus').textContent='整理完成：新摘要 '+Number(data.summary||0)+' 条、知识页 '+Number(data.page||0)+' 页（原始 '+Number(data.detail||0)+' · 摘要 '+Number(data.summary||0)+' · 知识页 '+Number(data.page||0)+'）'}catch(e){if(isCurrentAccount(c))$('#studyLayerStatus').textContent='整理失败：'+e.message}finally{btn.disabled=false}}
+async function runStudyLayers(){const c=accountContext(),btn=$('#studyLayerRun');if(!btn||btn.disabled)return;btn.disabled=true;$('#studyLayerStatus').textContent='已提交后台整理，可切走；完成后回来查看…';try{const data=await runBackground('/api/ai/flock/study/layers',{run:true},{_account:c});if(!isCurrentAccount(c))return;$('#studyLayerStatus').textContent='整理完成：新摘要 '+Number(data.summary||0)+' 条、知识页 '+Number(data.page||0)+' 页（原始 '+Number(data.detail||0)+' · 摘要 '+Number(data.summary||0)+' · 知识页 '+Number(data.page||0)+'）'}catch(e){if(isCurrentAccount(c))$('#studyLayerStatus').textContent='整理失败：'+e.message}finally{btn.disabled=false}}
 function resetFlockSkillForm(){waterAISkillProviderExplicit=false;waterAISkillGroupSel.clear();waterAISkillProviderSel.clear();$('#waterAiSkillEnabled').checked=false;$('#waterAiSkillStart').value='09:00';$('#waterAiSkillEnd').value='22:00';$('#waterAiSkillUnlimited').checked=false;$('#waterAiSkillUnlimitedStart').value='';$('#waterAiSkillUnlimitedEnd').value='';$('#waterAiSkillDeepEnabled').checked=false;$('#waterAiSkillDeepStart').value='';$('#waterAiSkillDeepEnd').value='';$('#waterAiSkillUploadEnabled').checked=false;$('#waterAiSkillUploadTime').value='03:00';$('#waterAiSkillDistillEnabled').checked=false;$('#waterAiSkillDistillTime').value='04:00';setIntegerFields('waterAiSkill',{},AI_FLOCK_LEARNING_LIMIT_SPECS);syncFlockLearningUnlimited();renderFlockLearningStatus({learning_state:'disabled'});for(const id of ['waterAiSkillSave','waterAiLearnNow','waterAiSkillExam','waterAiDistillNow','waterAiUploadNow','waterAiSkillExport','waterAiStudyExport'])$('#'+id).disabled=false;clearStudyFile();$('#waterAiSkillExamResult').textContent='';$('#waterAiSkillGeneratedStats').classList.add('hidden');renderWaterAIGroups();renderWaterAIProviderPicks()}
 function resetWaterAIState(){waterAIJobsSeq++;waterAISkillSeq++;waterAIJobs=[];waterAIJobGroupSel.clear();waterAIJobProviderSel.clear();editingWaterAIJobId=null;waterAIJobAccount=null;waterAIJobBusy=false;waterAISkillBusy=false;waterAISkillLoading=false;flockWhaleActive=false;clearFlockSkillFile();$('#waterAiJobsList').replaceChildren();$('#waterAiCount').textContent='0';$('#waterAiSkillStatus').textContent='';$('#flockLearningCard').classList.remove('open');resetWaterAIJobForm();resetFlockSkillForm();resetOwnerAIUI();resetWaterAITest()}
 $('#waterAiJobGroups').addEventListener('click',e=>{const b=e.target.closest('[data-water-group]');if(!b)return;const id=b.dataset.waterGroup;waterAIJobGroupSel.has(id)?waterAIJobGroupSel.delete(id):waterAIJobGroupSel.add(id);renderWaterAIGroups()});
@@ -14245,6 +14498,29 @@ async function saveSettings(){
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
 }
 // ---------- AI 与验证码测试 ----------
+async function testNotifyChannel(channel,btn){
+  const state=$(channel==='bark'?'#barkTestState':'#tgTestState');
+  const label=channel==='bark'?'Bark':'TG';
+  if(!state||!btn||btn.disabled)return;
+  btn.disabled=true;
+  const old=btn.textContent;
+  btn.textContent='测试中…';
+  state.style.color='';
+  state.textContent='正在用已保存配置发送…';
+  try{
+    const d=await api('/api/notify/test',{method:'POST',body:JSON.stringify({channel})});
+    state.textContent=(d&&d.message)||'已提交，请查看接收端';
+    state.style.color='var(--ok)';
+    toast(label+' 测试通知已提交');
+  }catch(e){
+    state.textContent=e.message||'发送失败';
+    state.style.color='var(--danger)';
+    toast(label+' 测试失败：'+(e.message||'请检查配置'),1);
+  }finally{
+    btn.disabled=false;
+    btn.textContent=old;
+  }
+}
 function currentAIConfig(){
   return {
     ai_enabled:$('#sAiOn').checked?'1':'0',ocr_enabled:$('#sOcrOn').checked?'1':'0'
@@ -16640,7 +16916,7 @@ function kaHudSync(live){
       <span class="ops-mode-note" id="opsModeNote">只读诊断</span>
     </div>
     <div class="ops-tools" id="opsTools">
-      <div class="hint" id="opsPlusHint">巡检：按需安装 psutil（约 2–5MB 磁盘、额外内存 &lt;10MB）。AI 可读取完整任务配置，并在你明确确认后修改；修改前自动保存完整快照，可从任务卡回退。shell 仍然只读（free / df / tail / journalctl / docker logs 等）。</div>
+      <div class="hint" id="opsPlusHint">巡检：按需安装 psutil（约 2–5MB 磁盘、额外内存 &lt;10MB）。先在下面「权限与项目文件」里选择 AI 能看什么；读取任务、规则、日志和项目文件默认开启，写操作默认只读。需要改项目文件时打开「询问改动」，AI 会先给 diff，等你确认后才写入并备份。</div>
       <div class="ops-tool-row"><button class="ghost" type="button" onclick="opsInstallPlus()">安装/检查巡检依赖</button><span class="hint" id="opsPlusState"></span></div>
       <details class="ops-pro" id="opsProBox">
         <summary><span>代维 opencode 连接设置</span><span class="ops-pro-state" id="opsProBadge">未连接</span></summary>
@@ -16654,6 +16930,23 @@ function kaHudSync(live){
           </div>
           <div class="ops-tool-row"><button class="btn" type="button" onclick="opsSavePro()">保存代维配置</button><button class="ghost" type="button" onclick="opsTestPro()">测试连接</button><span class="hint" id="opsProState"></span></div>
           <div class="hint" style="margin-top:8px">代维只负责连接，不在面板里安装大文件。opencode 需要先在 VPS 上启动 HTTP 服务；实测常驻内存约 500MB、安装包约 205MB，数据目录会随对话增长，建议至少预留 2GB 内存和 2GB 磁盘。密码只保存在服务端，不回显。</div>
+        </div>
+      </details>
+      <details class="ops-pro" id="opsPermBox">
+        <summary><span>权限与项目文件</span><span class="ops-pro-state" id="opsPermBadge">只读</span></summary>
+        <div class="ops-pro-body">
+          <div class="hint" style="margin-top:8px;line-height:1.7">默认只读。开启“开放全部权限”后，AI 能读项目代码、文档、任务、日志和数据库；项目文件、任务配置仍会先给 diff，等你明确确认后才写入。data、.git、venv、账号库和会话文件始终隔离。</div>
+          <label class="ops-perm-master" for="opsPermFull">
+            <input id="opsPermFull" type="checkbox" onchange="opsPermMasterChanged()">
+            <span><b>开放全部权限</b><span>一次打开所有读取项；写操作仍受下面的“只读 / 询问改动”约束。</span></span>
+          </label>
+          <div class="ops-access" role="radiogroup" aria-label="写操作模式">
+            <label><input type="radio" name="opsAccessMode" value="read" onchange="opsPermModeChanged()"> 只读</label>
+            <label><input type="radio" name="opsAccessMode" value="ask" onchange="opsPermModeChanged()"> 询问改动</label>
+          </div>
+          <div class="ops-perm-grid" id="opsPermGrid"></div>
+          <div class="ops-perm-note" id="opsPermNote">只读：只能看，不能改。询问改动：每次写入先展示 diff，等你回复“确认”后才落盘，并自动备份旧文件。</div>
+          <div class="ops-tool-row"><button class="btn" type="button" onclick="opsSavePermissions()">保存权限</button><span class="hint" id="opsPermState"></span></div>
         </div>
       </details>
     </div>
@@ -16671,6 +16964,10 @@ function kaHudSync(live){
     </div>
   </div>
 </dialog>
+<dialog class="ops-lightbox" id="opsImageViewer" aria-label="查看截图" onclick="if(event.target===this)window.opsCloseImage&&opsCloseImage()">
+  <img alt="查看截图" onclick="event.stopPropagation()">
+  <button class="ops-lightbox-x" type="button" aria-label="关闭图片" onclick="window.opsCloseImage&&opsCloseImage()">×</button>
+</dialog>
 <dialog class="series-done-modal" id="embySeriesDoneModal" aria-labelledby="embySeriesDoneTitle">
   <div class="series-done-box">
     <div class="series-done-kicker">观看保号 · 指定剧完结</div>
@@ -16685,8 +16982,31 @@ function kaHudSync(live){
 </dialog>
 <script>
 (function(){
-  const S={open:false,chatId:'',mode:'base',messages:[],config:null,busy:false,started:false,lastFocus:null,jobId:'',pollSeq:0,pendingImages:[],uploading:0};
+  const S={open:false,chatId:'',mode:'base',messages:[],config:null,busy:false,started:false,lastFocus:null,pageY:0,jobId:'',pollSeq:0,pendingImages:[],uploading:0};
   const $=id=>document.getElementById(id);
+  function syncViewport(){
+    const vv=window.visualViewport, root=document.documentElement;
+    if(!vv){root.style.removeProperty('--ops-vh');root.style.removeProperty('--ops-vt');return}
+    root.style.setProperty('--ops-vh',Math.max(1,Math.round(vv.height))+'px');
+    root.style.setProperty('--ops-vt',Math.max(0,Math.round(vv.offsetTop||0))+'px');
+  }
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize',syncViewport,{passive:true});
+    window.visualViewport.addEventListener('scroll',syncViewport,{passive:true});
+  }
+  function lockPage(){
+    S.pageY=window.scrollY||document.documentElement.scrollTop||0;
+    document.documentElement.classList.add('ops-lock');
+    const st=document.body.style;
+    st.position='fixed';st.top=(-S.pageY)+'px';st.left='0';st.right='0';st.width='100%';st.overflow='hidden';
+  }
+  function unlockPage(){
+    document.documentElement.classList.remove('ops-lock');
+    const st=document.body.style;
+    st.position='';st.top='';st.left='';st.right='';st.width='';st.overflow='';
+    const y=S.pageY||0;S.pageY=0;
+    requestAnimationFrame(()=>{try{window.scrollTo(0,y)}catch(e){}});
+  }
   function esc(t){return String(t==null?'':t)}
   function badge(mode){return mode==='pro'?'代维':mode==='plus'?'巡检':'问答'}
   function note(mode){return mode==='pro'?'交给 opencode':mode==='plus'?'读配置 · 受控修改':"只读诊断"}
@@ -16714,7 +17034,7 @@ function kaHudSync(live){
         if(!id)continue;
         const img=document.createElement('img');img.loading='lazy';img.alt='发送的截图';
         img.src=String(id).startsWith('data:')?id:('/api/ai/ops/images/'+encodeURIComponent(id));
-        img.onclick=function(){window.open(img.src,'_blank','noopener')};
+        img.onclick=function(){window.opsOpenImage&&opsOpenImage(img.src)};
         grid.appendChild(img);
       }
       if(grid.children.length)b.appendChild(grid);
@@ -16755,6 +17075,7 @@ function kaHudSync(live){
       if($('opsProUser'))$('opsProUser').value=pro.user||'';
       if($('opsProModel'))$('opsProModel').value=pro.model||'';
       if($('opsProAgent'))$('opsProAgent').value=pro.agent||'';
+      renderPermissions(S.config.permissions||{});
       
       if($('opsProPass'))$('opsProPass').value='';
       const ps=S.config.plus||{};
@@ -16770,6 +17091,79 @@ function kaHudSync(live){
       if($('msetOpsVal'))$('msetOpsVal').textContent=badge(S.mode);
     }catch(e){setStatus('加载配置失败：'+e.message)}
   }
+  function permBadgeText(p){
+    if(p&&p.full_access)return '全部权限';
+    return p&&p.access_mode==='read'?'只读':'询问改动';
+  }
+  function renderPermissions(p){
+    S.permissions=p||{};
+    const full=!!S.permissions.full_access;
+    const mode=S.permissions.access_mode==='read'?'read':'ask';
+    if($('opsPermFull'))$('opsPermFull').checked=full;
+    document.querySelectorAll('input[name="opsAccessMode"]').forEach(r=>{r.checked=r.value===mode});
+    const grid=$('opsPermGrid');
+    if(grid){
+      grid.innerHTML='';
+      (S.permissions.catalog||[]).forEach(item=>{
+        const label=document.createElement('label');label.className='ops-perm'+(full?' disabled':'');
+        const cb=document.createElement('input');cb.type='checkbox';cb.dataset.perm=item.id;cb.dataset.kind=item.kind||'read';
+        cb.checked=!!(full?(mode==='read'&&item.kind==='write'?false:true):(S.permissions.effective||{})[item.id]);
+        cb.disabled=full;
+        cb.onchange=function(){updatePermNote()};
+        const text=document.createElement('span');
+        const title=document.createElement('b');title.textContent=item.label+(item.kind==='write'?'（需确认）':'');
+        const desc=document.createElement('span');desc.textContent=item.desc||'';
+        text.appendChild(title);text.appendChild(desc);
+        if(item.kind==='write'){const em=document.createElement('em');em.textContent='写';title.appendChild(em)}
+        label.appendChild(cb);label.appendChild(text);grid.appendChild(label);
+      });
+    }
+    if($('opsPermBadge')){$('opsPermBadge').textContent=permBadgeText(S.permissions);$('opsPermBadge').className='ops-pro-state '+(full?'ok':'')}
+    if($('opsPermState'))$('opsPermState').textContent='';
+    updatePermNote();
+  }
+  function updatePermNote(){
+    const full=$('opsPermFull')&&$('opsPermFull').checked;
+    const mode=(document.querySelector('input[name="opsAccessMode"]:checked')||{}).value||'ask';
+    if($('opsPermNote')){
+      $('opsPermNote').textContent=mode==='read'
+        ?'只读模式：能读取已勾选的内容，但不会修改任务配置或项目文件。'
+        :'询问改动：每次写入先展示 diff，等你回复“确认”后才落盘，并自动备份旧文件。';
+    }
+    if($('opsPermBadge')){$('opsPermBadge').textContent=full?'全部权限':(mode==='read'?'只读':'询问改动');$('opsPermBadge').className='ops-pro-state '+(full?'ok':'')}
+  }
+  window.opsPermMasterChanged=function(){
+    const full=$('opsPermFull')&&$('opsPermFull').checked;
+    const mode=(document.querySelector('input[name="opsAccessMode"]:checked')||{}).value||'ask';
+    document.querySelectorAll('#opsPermGrid input[data-perm]').forEach(cb=>{
+      cb.disabled=!!full;
+      if(full)cb.checked=!(mode==='read'&&cb.dataset.kind==='write');
+      else cb.checked=!!((S.permissions&&S.permissions.toggles)||{})[cb.dataset.perm];
+      const box=cb.closest('.ops-perm');if(box)box.classList.toggle('disabled',!!full);
+    });
+    updatePermNote();
+  };
+  window.opsPermModeChanged=function(){
+    const full=$('opsPermFull')&&$('opsPermFull').checked;
+    if(full)window.opsPermMasterChanged();else updatePermNote();
+  };
+  window.opsSavePermissions=async function(){
+    const full=$('opsPermFull')&&$('opsPermFull').checked;
+    const access_mode=(document.querySelector('input[name="opsAccessMode"]:checked')||{}).value||'ask';
+    const toggles={};
+    document.querySelectorAll('#opsPermGrid input[data-perm]').forEach(cb=>{toggles[cb.dataset.perm]=!!cb.checked});
+    if($('opsPermState'))$('opsPermState').textContent='保存中…';
+    try{
+      const d=await api('/api/ai/ops/config',{method:'POST',body:JSON.stringify({permissions:{access_mode:access_mode,full_access:full,toggles:toggles}})});
+      if(S.config)S.config.permissions=d.config.permissions;
+      renderPermissions(d.config.permissions||{});
+      if($('opsPermState'))$('opsPermState').textContent='已保存';
+      toast&&toast('权限已保存');
+    }catch(e){
+      if($('opsPermState'))$('opsPermState').textContent='保存失败：'+e.message;
+      toast&&toast('权限保存失败：'+e.message,1);
+    }
+  };
   async function opsLoadChat(id){
     try{
       const d=await api('/api/ai/ops/chats/'+encodeURIComponent(id));
@@ -16791,7 +17185,9 @@ function kaHudSync(live){
   }
   function opsCloseState(){
     const m=$('opsAiModal');if(m&&m.open)return;
-    S.open=false;document.documentElement.classList.remove('ops-lock');document.body.style.overflow='';
+    const wasOpen=S.open||document.documentElement.classList.contains('ops-lock');
+    S.open=false;
+    if(wasOpen)unlockPage();
     const t=$('opsTools');if(t)t.classList.remove('show');
     const sh=document.querySelector('#opsAiModal .ops-shell');if(sh)sh.classList.remove('configuring');
     const b=$('opsConfigBtn');if(b)b.setAttribute('aria-expanded','false');
@@ -16802,16 +17198,33 @@ function kaHudSync(live){
   window.opsCloseState=opsCloseState;
   window.openOpsAi=function(){
     const m=$('opsAiModal');if(!m)return;
-    S.lastFocus=document.activeElement;
+    if(!S.open){S.lastFocus=document.activeElement;lockPage()}
+    syncViewport();
     if(typeof m.showModal==='function'&&!m.open){m.showModal()}
     else{m.setAttribute('open','');m.classList.remove('hidden')}
-    S.open=true;document.documentElement.classList.add('ops-lock');
-    loadConfig();setTimeout(()=>{const i=$('opsInput');if(i)i.focus()},80);
+    S.open=true;
+    loadConfig();
+    // 手机不自动弹键盘：自动 focus 会让 iOS 键盘顶起可视视口，关闭后界面停在上移位置。
+    const fine=window.matchMedia&&window.matchMedia('(pointer:fine)').matches;
+    if(fine)setTimeout(()=>{const i=$('opsInput');if(i)i.focus({preventScroll:true})},80);
   };
   window.closeOpsAi=function(){
     const m=$('opsAiModal');if(!m)return;
     if(typeof m.close==='function'&&m.open){m.close();opsCloseState()}
     else{m.removeAttribute('open');m.classList.add('hidden');opsCloseState()}
+  };
+  window.opsOpenImage=function(src){
+    const v=$('opsImageViewer');if(!v)return;
+    const img=v.querySelector('img');
+    if(img)img.src=String(src||'');
+    if(typeof v.showModal==='function'){if(!v.open)v.showModal()}
+    else v.setAttribute('open','');
+  };
+  window.opsCloseImage=function(){
+    const v=$('opsImageViewer');if(!v)return;
+    if(typeof v.close==='function'&&v.open)v.close();
+    else v.removeAttribute('open');
+    const img=v.querySelector('img');if(img)img.removeAttribute('src');
   };
   window.opsSetMode=function(mode,quiet){
     if(!['base','plus','pro'].includes(mode))mode='base';
@@ -16833,12 +17246,16 @@ function kaHudSync(live){
       }
     }
     S.mode=mode;
+    if(!quiet)opsToggleTools(false);
     document.querySelectorAll('[data-ops-mode]').forEach(b=>b.classList.toggle('on',b.dataset.opsMode===mode));
     if($('opsModeBadge'))$('opsModeBadge').textContent=badge(mode);
-    if($('opsHeadSub'))$('opsHeadSub').textContent={base:'只读诊断 · 不装依赖 · 额外内存≈0',plus:'读配置 · 受控改配置 · 修改前快照',pro:'交给 opencode · 独立进程约 500MB'}[mode];
+    if($('opsHeadSub'))$('opsHeadSub').textContent={base:'只读诊断 · 不装依赖 · 额外内存≈0',plus:'读配置/文件 · 写前确认 · 自动备份',pro:'交给 opencode · 独立进程约 500MB'}[mode];
     if($('opsModeNote'))$('opsModeNote').textContent=note(mode);
     if($('msetOpsVal'))$('msetOpsVal').textContent=badge(mode);
-    if(!quiet)saveMode(mode);
+    setStatus(mode==='plus'?'巡检：读文件 · 写前确认':mode==='pro'?'代维：opencode 执行':'问答：只读诊断');
+    if(!quiet){
+      saveMode(mode);
+    }
   };
   async function saveMode(mode){
     try{await api('/api/ai/ops/config',{method:'POST',body:JSON.stringify({mode:mode})})}catch(e){setStatus('模式保存失败：'+e.message)}
