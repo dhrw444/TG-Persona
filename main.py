@@ -87,6 +87,7 @@ import persona_store
 import persona_features
 import emby_keepalive
 import cf_signin
+import server_console
 from custom_workflow import (canonical_steps, canonical_trigger, group_matches, _has_extended_step,
                              parse_steps, parse_trigger, redact as redact_custom,
                              render_template, search_pattern, uses_credentials,
@@ -984,6 +985,90 @@ def notify_digest_due(now=None):
     return moment.hour * 60 + moment.minute >= target
 
 
+def _bark_target(raw):
+    """把用户填的 Bark 地址拆成 JSON 推送端点 + device_key。
+
+    支持 https://api.day.app/<key>、自建 https://bark.example.com/<key>、
+    以及已经是 /push 的端点。旧实现把整篇更新日志 percent-encode 进请求路径，
+    长日志会触发 HTTP 431；改用 Bark 官方 POST JSON。
+    """
+    import urllib.parse
+    raw = str(raw or "").strip()
+    if not raw:
+        raise ValueError("Bark 地址为空")
+    if "://" not in raw:
+        raw = "https://api.day.app/" + raw.lstrip("/")
+    parsed = urllib.parse.urlsplit(raw)
+    path = parsed.path.rstrip("/")
+    if path.endswith("/push"):
+        return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, path, "", "")), ""
+    prefix, _, key = path.rpartition("/")
+    endpoint_path = (prefix + "/push") if prefix else "/push"
+    endpoint = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, endpoint_path, "", ""))
+    return endpoint, urllib.parse.unquote(key)
+
+
+async def _send_bark_notify(title, text):
+    bark = str(get_setting("notify_bark", "") or "").strip()
+    if not bark:
+        return True
+    try:
+        endpoint, device_key = _bark_target(bark)
+        payload = {"title": title, "body": str(text or "")[:1500], "group": "TG-Persona"}
+        if device_key:
+            payload["device_key"] = device_key
+        icon = bark_icon_url()
+        if icon:
+            payload["icon"] = icon
+        if httpx is not None:
+            async with httpx.AsyncClient(timeout=8) as client:
+                response = await client.post(endpoint, json=payload)
+                response.raise_for_status()
+                try:
+                    data = response.json()
+                except Exception:
+                    data = None
+                if isinstance(data, dict) and data.get("code") not in (None, 200):
+                    raise RuntimeError("Bark 返回 code=%s" % data.get("code"))
+        else:
+            import urllib.request
+            request = urllib.request.Request(
+                endpoint, data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=8) as response:
+                data = json.loads(response.read(1024 * 1024).decode("utf-8", "replace") or "{}")
+                if isinstance(data, dict) and data.get("code") not in (None, 200):
+                    raise RuntimeError("Bark 返回 code=%s" % data.get("code"))
+        return True
+    except Exception as error:
+        log.warning("Bark 通知发送失败: %s", error)
+        return False
+
+
+async def _send_tg_notify(title, text):
+    bt = str(get_setting("notify_bt", "") or "").strip()
+    bc = str(get_setting("notify_bc", "") or "").strip()
+    if not (bt and bc):
+        return True
+    try:
+        payload = {"chat_id": bc, "text": f"[TG-Persona] {title}\n{text}"}
+        if httpx is not None:
+            async with httpx.AsyncClient(timeout=10) as client:
+                response = await client.post(f"https://api.telegram.org/bot{bt}/sendMessage", json=payload)
+                response.raise_for_status()
+        else:
+            import urllib.request
+            request = urllib.request.Request(
+                f"https://api.telegram.org/bot{bt}/sendMessage",
+                data=json.dumps(payload).encode(),
+                headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(request, timeout=10)
+        return True
+    except Exception as error:
+        log.warning("TG 通知发送失败: %s", error)
+        return False
+
+
 def send_notify(title, text=""):
     """失败/成功通知:Bark + TG Bot(可配置),后台异步发送不阻塞主流程
     只负责"发"：任务内部直接调用的关键通知（抢注命中、会话失效等）永远不受
@@ -994,51 +1079,9 @@ def send_notify(title, text=""):
     bc = str(get_setting("notify_bc", "") or "").strip()
 
     async def _do():
-        sent = False
-        if bark:
-            try:
-                import urllib.parse
-                url = bark.rstrip("/")
-                if "://" not in url:
-                    url = f"https://api.day.app/{url}"
-                payload = "/" + urllib.parse.quote(title) + "/" + urllib.parse.quote(text)
-                params = {"group": "TG-Persona"}
-                icon = bark_icon_url()
-                if icon:
-                    params["icon"] = icon
-                if httpx is not None:
-                    try:
-                        async with httpx.AsyncClient(timeout=8) as c:
-                            response = await c.post(url + payload, params=params)
-                            response.raise_for_status()
-                    except Exception:
-                        import urllib.request
-                        urllib.request.urlopen(url + payload + "?" + urllib.parse.urlencode(params), timeout=8)
-                else:
-                    import urllib.request
-                    urllib.request.urlopen(url + payload + "?" + urllib.parse.urlencode(params), timeout=8)
-                sent = True
-            except Exception as e:
-                log.warning("Bark 通知发送失败: %s", e)
-        if bt and bc:
-            try:
-                payload = {"chat_id": bc, "text": f"[TG-Persona] {title}\n{text}"}
-                if httpx is not None:
-                    async with httpx.AsyncClient(timeout=10) as c:
-                        response = await c.post(f"https://api.telegram.org/bot{bt}/sendMessage", json=payload)
-                        response.raise_for_status()
-                else:
-                    import urllib.request
-                    req = urllib.request.Request(
-                        f"https://api.telegram.org/bot{bt}/sendMessage",
-                        data=json.dumps(payload).encode(),
-                        headers={"Content-Type": "application/json"},
-                    )
-                    urllib.request.urlopen(req, timeout=10)
-                sent = True
-            except Exception as e:
-                log.warning("TG 通知发送失败: %s", e)
-        return sent
+        bark_ok = await _send_bark_notify(title, text) if bark else False
+        tg_ok = await _send_tg_notify(title, text) if (bt and bc) else False
+        return bool(bark_ok or tg_ok)
 
     try:
         return get_runtime().spawn(_do())
@@ -1048,7 +1091,6 @@ def send_notify(title, text=""):
         except RuntimeError:
             return None
         return loop.create_task(_do())
-
 
 _UPDATE_NOTIFY_INFLIGHT = set()
 
@@ -1088,21 +1130,36 @@ async def _notify_update_available():
         text = notes[:1800].rstrip()
         if len(notes) > 1800:
             text += "\n…完整日志见更新中心"
-        task = send_notify(f"🚀 新版本 v{latest}", text)
-        sent = False
-        if task is not None:
-            try:
-                sent = bool(await task)
-            except Exception as exc:
-                log.warning("等待更新推送结果失败: %s", exc)
-        if sent:
+        # Bark 走短正文，避免手机通知过长；TG 仍保留完整日志。
+        bark_text = notes[:700].rstrip()
+        if len(notes) > 700:
+            bark_text += "\n…完整日志见更新中心"
+        title = f"🚀 新版本 v{latest}"
+        # 分通道记账：Bark 失败不会因为 TG 成功就被标记成已推送，
+        # 下一分钟只补发失败的那一个通道，不会重复轰炸 TG。
+        bark_done = (not bark) or str(get_setting("notify_update_bark_version", "")) == latest
+        tg_done = (not (bt and bc)) or str(get_setting("notify_update_tg_version", "")) == latest
+        if bark_done and tg_done:
+            set_setting("notify_update_version", latest)
+            return
+        if not bark_done:
+            if await _send_bark_notify(title, bark_text):
+                set_setting("notify_update_bark_version", latest)
+            else:
+                bark_done = False
+        if not tg_done:
+            if await _send_tg_notify(title, text):
+                set_setting("notify_update_tg_version", latest)
+            else:
+                tg_done = False
+        if bark_done and tg_done:
             set_setting("notify_update_version", latest)
             log.info("已推送新版本更新通知: v%s", latest)
         else:
-            log.warning("更新推送未送达，保留待重试")
+            log.warning("更新推送未完全送达，保留待重试（Bark=%s, TG=%s）",
+                        "ok" if bark_done else "fail", "ok" if tg_done else "fail")
     finally:
         _UPDATE_NOTIFY_INFLIGHT.discard(latest)
-
 
 def notify_event(kind, name, detail="", force=False):
     """kind: success/fail;按设置决定是否推送。
@@ -1347,6 +1404,42 @@ def proxy_url(node):
     if node.get("user"):
         auth = "%s:%s@" % (node["user"], quote(node.get("pass") or "", safe=""))
     return "%s://%s%s:%d" % (node["type"], auth, node["host"], int(node["port"]))
+
+
+def ai_egress_choice():
+    return (get_setting("proxy_ai_node", "") or "").strip()
+
+
+def ai_egress_node():
+    """AI API 专用出口：空/direct=本机；follow=当前出口；否则指定节点。
+
+    显式指定但节点已失效时直接报错，不能悄悄回落到本机 IP，否则 NAS/受限网络
+    会以为已经走 AI 出口，实际请求仍从没有 AI 覆盖的 IP 发出。
+    """
+    choice = ai_egress_choice()
+    if not choice or choice == "direct":
+        return None
+    if choice == "follow":
+        return proxy_active_node()
+    node = proxy_node_by_id(choice)
+    if not node:
+        raise ValueError("AI 出口 IP 节点已失效，请到「API 与用量 → AI 出口 IP」重新选择")
+    return node
+
+
+def ai_egress_url():
+    node = ai_egress_node()
+    return proxy_url(node) if node else ""
+
+
+def ai_egress_label():
+    choice = ai_egress_choice()
+    if not choice or choice == "direct":
+        return "本机直连（VPS 出口）"
+    if choice == "follow":
+        return "跟随当前出口 · " + proxy_label()
+    node = proxy_node_by_id(choice)
+    return ("指定节点 · " + proxy_node_label(node)) if node else "节点已失效，请重新选择"
 
 
 # 观看保号只把「Emby 的 httpx 请求」交给自己选的出口；Telegram 仍用当前出口。
@@ -1932,7 +2025,9 @@ async def _call_ai_request(cfg, content, max_tokens=512, assistant_mode=False, f
         cfg["_trace"].update(stage="generating", provider_id=cfg.get("id", ""), provider=cfg.get("note", ""),
                               model=cfg["model"], reasoning_effort=reasoning_params.get("reasoning_effort", "default"),
                               max_tokens=max_tokens, input_chars=len(json.dumps(content, ensure_ascii=False)))
-    async with httpx.AsyncClient(timeout=90 if assistant_mode or thinking or feature == "summary" else 30, follow_redirects=False) as client:
+    proxy = ai_egress_url()
+    async with httpx.AsyncClient(timeout=90 if assistant_mode or thinking or feature == "summary" else 30,
+                                 follow_redirects=False, proxy=proxy or None) as client:
         # 单条线路只请求一次，由调用方在所选 API 池内切换备用。
         headers = {"Authorization": "Bearer " + cfg["key"], **_ai_client_headers(cfg)}
         response = await client.post(endpoint, headers=headers, json=payload)
@@ -6597,9 +6692,13 @@ RL_BLOCK = 600
 CAPTCHA_AFTER = 3    # 连续失败 3 次后开始要求验证码
 
 
+SCRYPT_MAXMEM = 64 * 1024 * 1024
+
+
 def hash_password(pw: str) -> str:
     salt = secrets.token_hex(16)
-    dk = hashlib.scrypt(pw.encode(), salt=salt.encode(), n=2 ** 14, r=8, p=1, dklen=32)
+    dk = hashlib.scrypt(pw.encode(), salt=salt.encode(), n=2 ** 14, r=8, p=1,
+                        dklen=32, maxmem=SCRYPT_MAXMEM)
     return "scrypt$%s$%s" % (salt, dk.hex())
 
 
@@ -6609,7 +6708,8 @@ def verify_password(pw: str) -> bool:
         return False
     try:
         _, salt, want = stored.split("$", 2)
-        dk = hashlib.scrypt(pw.encode(), salt=salt.encode(), n=2 ** 14, r=8, p=1, dklen=32)
+        dk = hashlib.scrypt(pw.encode(), salt=salt.encode(), n=2 ** 14, r=8, p=1,
+                            dklen=32, maxmem=SCRYPT_MAXMEM)
         return hmac.compare_digest(dk.hex(), want)
     except Exception:
         return False
@@ -12863,12 +12963,14 @@ async def update_watch_loop():
     window. Only a newer version triggers the full commit-pinned check.
     """
     await asyncio.sleep(5)
+    log.info("后台更新巡检已启动")
     while True:
         try:
             if not updater.snapshot().get("running"):
                 latest = await asyncio.get_running_loop().run_in_executor(
                     None, updater.fetch_latest_version)
                 if updater.is_newer(latest):
+                    log.info("后台发现新版本：v%s", latest)
                     await asyncio.get_running_loop().run_in_executor(None, updater.fetch_latest)
                     await _notify_update_available()
         except asyncio.CancelledError:
@@ -12876,6 +12978,30 @@ async def update_watch_loop():
         except Exception as exc:
             log.warning("后台检查更新失败，稍后重试: %s", exc)
         await asyncio.sleep(60)
+
+
+async def backup_retention_loop():
+    """按 6 份阈值自动收敛更新备份，只保留最新一份可回滚代码。
+
+    服务重启时先等更新监督器完成健康检查，再清历史；如果更新仍在进行，
+    一分钟后再试。低于阈值时每小时检查一次，避免频繁遍历备份目录。
+    """
+    await asyncio.sleep(30)
+    while True:
+        delay = 3600
+        try:
+            result = await asyncio.get_running_loop().run_in_executor(
+                None, updater.auto_cleanup_backups)
+            if result.get("deleted"):
+                log.info("自动清理更新备份 %s 份，保留最新 1 份，释放 %s 字节",
+                         len(result["deleted"]), result.get("freed_bytes", 0))
+            elif result.get("skipped") == "blocked":
+                delay = 60
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning("自动清理更新备份失败，稍后重试: %s", exc)
+        await asyncio.sleep(delay)
 
 
 def _acquire_instance_lock(timeout=20.0):
@@ -12980,8 +13106,12 @@ async def lifespan(app):
             if runtime.health_task is None or runtime.health_task.done():
                 runtime.health_task = runtime.spawn(health_loop())
 
+    update_watch_task = None
     try:
         _reconcile_provider_ids()
+        # 更新巡检不依赖 Telegram 账号恢复。账号恢复可能因为网络/代理卡住，
+        # 不能让它把后台更新检查一起拖死；先起巡检，再去恢复账号。
+        update_watch_task = asyncio.create_task(update_watch_loop())
         try:
             loop = asyncio.get_running_loop()
             await asyncio.wait_for(loop.run_in_executor(None, _startup_proxy_kernel), timeout=20)
@@ -13009,8 +13139,8 @@ async def lifespan(app):
         feedback_task = asyncio.create_task(_flock_feedback_loop())
         pending_cleanup_task = asyncio.create_task(cleanup_pending_accounts())
         digest_task = asyncio.create_task(notify_digest_loop())
-        update_watch_task = asyncio.create_task(update_watch_loop())
         proxy_task = asyncio.create_task(proxy_pro_watch_loop())
+        retention_task = asyncio.create_task(backup_retention_loop())
         # CF 签到定时器跟服务一起起：它只看「到点没到点」，不依赖手动登录那次 spawn，
         # 否则重启后自动签到会静默停掉。
         cf_task = asyncio.create_task(cf_schedule_loop())
@@ -13021,7 +13151,8 @@ async def lifespan(app):
                      locals().get("flock_task"),
                      locals().get("feedback_task"), locals().get("pending_cleanup_task"),
                      locals().get("digest_task"), locals().get("update_watch_task"),
-                     locals().get("proxy_task"), locals().get("cf_task")):
+                     locals().get("proxy_task"), locals().get("retention_task"),
+                     locals().get("cf_task")):
             try:
                 task.cancel()
             except AttributeError:
@@ -13058,6 +13189,7 @@ async def lifespan(app):
 
 # ---------------- FastAPI ----------------
 app = FastAPI(title="TG Persona", docs_url=None, redoc_url=None, lifespan=lifespan)
+app.include_router(server_console.router)
 
 
 @app.exception_handler(AccountError)
@@ -13072,11 +13204,11 @@ async def panel_auth(request: Request, call_next):
     if path in ("/", "/api/panel/login") or path.startswith("/static/") or path.startswith("/api/panel/captcha"):
         with use_runtime(account_registry.accounts["default"]):
             return await call_next(request)
-    if path.startswith("/api/") or path == "/avatar":
+    if path.startswith("/api/") or path in ("/avatar", "/group-avatar"):
         if not session_ok(request.cookies.get("panel_token", "")):
             return JSONResponse({"error": "未登录面板"}, status_code=401)
         # These namespaces never select a Telegram profile, regardless of header.
-        global_route = (path.startswith(("/api/panel/", "/api/backups", "/api/accounts", "/api/icons", "/api/icon-libraries", "/api/migration"))
+        global_route = (path.startswith(("/api/panel/", "/api/backups", "/api/accounts", "/api/icons", "/api/icon-libraries", "/api/migration", "/api/server"))
                         or path.startswith("/api/version")
                         or path in ("/api/update", "/api/ai/test", "/api/captcha/test"))
         if global_route:
@@ -13084,7 +13216,7 @@ async def panel_auth(request: Request, call_next):
                 return await call_next(request)
         try:
             selected_id = request.headers.get("x-account-id")
-            if path == "/avatar" and "account_id" in request.query_params:
+            if path in ("/avatar", "/group-avatar") and "account_id" in request.query_params:
                 # HTML <img> cannot set headers; only this authenticated resource
                 # accepts an account query selector, never a URL/session token.
                 selected_id = request.query_params.get("account_id")
@@ -14066,7 +14198,16 @@ async def tg_logout():
 async def list_watched():
     """已监听群(直接读 DB,毫秒级,不依赖全量拉取)"""
     rows = get_account_db().execute("SELECT chat_id,name,added_at FROM watched_groups").fetchall()
-    return {"groups": [{"chat_id": r["chat_id"], "name": r["name"], "added_at": r["added_at"]} for r in rows]}
+    cached_groups = (getattr(get_runtime(), "dialog_cache", {}) or {}).get("groups") or []
+    cached = {str(g.get("chat_id")): g for g in cached_groups}
+    groups = []
+    for r in rows:
+        item = {"chat_id": r["chat_id"], "name": r["name"], "added_at": r["added_at"]}
+        meta = cached.get(str(r["chat_id"]))
+        if meta and "has_photo" in meta:
+            item["has_photo"] = bool(meta["has_photo"])
+        groups.append(item)
+    return {"groups": groups}
 
 
 # Dialog cache is per AccountRuntime.
@@ -14078,10 +14219,12 @@ async def _fetch_all_dialogs(limit=500):
     async for d in get_runtime().client.iter_dialogs(limit=limit):
         if not d.is_group:
             continue
+        photo = getattr(d.entity, "photo", None)
         out.append({
             "chat_id": str(d.id),
             "name": d.name or "(无名称)",
             "members": getattr(d.entity, "participants_count", None),
+            "has_photo": bool(photo and getattr(photo, "photo_id", 0)),
         })
     return out
 
@@ -14917,6 +15060,19 @@ class AutoIn(BaseModel):
     keep_window: int = Field(0, ge=0, le=1)  # keepalive: 1=按 win_start/win_end 时间段随机发送
 
 
+def _valid_icon_url(value: str):
+    if not value:
+        return
+    from urllib.parse import urlsplit
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        raise HTTPException(400, "图标地址无效") from None
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.fragment or port == 0 or any(c.isspace() for c in value):
+        raise HTTPException(400, "图标仅支持不含凭据的 HTTP(S) 图片地址")
+
+
 def _valid_auto(body: AutoIn):
     if body.type not in ("signin", "signin_poem", "signin_guard", "scheduled_register", "grabcodes", "redpacket", "custom", "keepalive", "link_register", "button_register", "code_register", "cc_register"):
         raise HTTPException(400, "未知任务类型")
@@ -14933,14 +15089,7 @@ def _valid_auto(body: AutoIn):
     if body.result_mode not in ("auto", "reply"):
         raise HTTPException(400, "结果判定模式只能为自动或仅新回复")
     if body.icon_url:
-        from urllib.parse import urlsplit
-        try:
-            parsed = urlsplit(body.icon_url)
-            port = parsed.port
-        except ValueError:
-            raise HTTPException(400, "图标地址无效") from None
-        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.fragment or port == 0 or any(c.isspace() for c in body.icon_url):
-            raise HTTPException(400, "图标仅支持不含凭据的 HTTP(S) 图片地址")
+        _valid_icon_url(body.icon_url)
     if body.type == "signin_guard":
         group = str(body.groups or "").strip()
         if not re.fullmatch(r"-?[0-9]+", group):
@@ -15432,6 +15581,30 @@ async def create_auto(body: AutoIn):
     return {"ok": True, "id": cur.lastrowid}
 
 
+class AutoIconIn(BaseModel):
+    icon_url: str = Field("", max_length=2048)
+
+
+@app.post("/api/autos/{aid}/icon")
+async def update_auto_icon(aid: int, body: AutoIconIn):
+    value = body.icon_url.strip()
+    _valid_icon_url(value)
+    row = get_account_db().execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "任务不存在")
+    if aid in get_runtime().auto_tasks:
+        raise HTTPException(409, "任务正在执行，请完成后再修改")
+    current = dict(row)
+    try:
+        get_account_db().execute("UPDATE automations SET icon_url=? WHERE id=?", (value, aid))
+        _save_ai_snapshot(aid, current, "修改图标", commit=False)
+        get_account_db().commit()
+    except Exception:
+        get_account_db().rollback()
+        raise
+    return {"ok": True, "icon_url": value}
+
+
 @app.put("/api/autos/{aid}")
 async def update_auto(aid: int, body: AutoIn):
     _valid_auto(body)
@@ -15445,11 +15618,17 @@ async def update_auto(aid: int, body: AutoIn):
             and not get_link_credential(aid)):
         raise HTTPException(400, "任务引用了凭据变量，请先保存用户名和安全码")
     cols = _AUTO_COLS.split(",")
-    get_account_db().execute(
-        f"UPDATE automations SET {','.join(c + '=?' for c in cols)} WHERE id=?",
-        _auto_vals(body, [aid]),
-    )
-    get_account_db().commit()
+    current = dict(previous)
+    try:
+        get_account_db().execute(
+            f"UPDATE automations SET {','.join(c + '=?' for c in cols)} WHERE id=?",
+            _auto_vals(body, [aid]),
+        )
+        _save_ai_snapshot(aid, current, "手动编辑", commit=False)
+        get_account_db().commit()
+    except Exception:
+        get_account_db().rollback()
+        raise
     changed = any(previous[key] != value for key, value in (
         ("type", body.type), ("target", body.target.strip()), ("command", body.command.strip()),
         ("reply_text", body.reply_text.strip()),
@@ -15499,8 +15678,14 @@ async def toggle_auto(aid: int):
             raise HTTPException(400, "请先设置有效的定时抢注执行时间") from None
         if scheduled <= now_local():
             raise HTTPException(400, "执行时间已过，请编辑任务后再启用")
-    get_account_db().execute("UPDATE automations SET enabled=? WHERE id=?", (v, aid))
-    get_account_db().commit()
+    current = dict(r)
+    try:
+        get_account_db().execute("UPDATE automations SET enabled=? WHERE id=?", (v, aid))
+        _save_ai_snapshot(aid, current, "启用/停用", commit=False)
+        get_account_db().commit()
+    except Exception:
+        get_account_db().rollback()
+        raise
     _reset_auto_schedule(aid)
     return {"ok": True, "enabled": v}
 
@@ -15528,12 +15713,21 @@ async def duplicate_auto(aid: int):
 async def delete_auto(aid: int):
     if aid in get_runtime().auto_tasks:
         raise HTTPException(409, "任务正在执行,请完成后再删除")
+    row = get_account_db().execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "任务不存在")
     _forget_auto_schedule(aid)
-    get_account_db().execute("DELETE FROM automations WHERE id=?", (aid,))
-    get_account_db().execute("DELETE FROM registration_events WHERE task_id=?", (aid,))
-    get_account_db().execute("DELETE FROM guard_clicks WHERE task_id=?", (aid,))
-    get_account_db().execute("DELETE FROM ai_flock_sessions WHERE source_task_id=?", (aid,))
-    get_account_db().commit()
+    current = dict(row)
+    try:
+        _save_ai_snapshot(aid, current, "删除任务", commit=False)
+        get_account_db().execute("DELETE FROM automations WHERE id=?", (aid,))
+        get_account_db().execute("DELETE FROM registration_events WHERE task_id=?", (aid,))
+        get_account_db().execute("DELETE FROM guard_clicks WHERE task_id=?", (aid,))
+        get_account_db().execute("DELETE FROM ai_flock_sessions WHERE source_task_id=?", (aid,))
+        get_account_db().commit()
+    except Exception:
+        get_account_db().rollback()
+        raise
     _delete_link_credential(aid)
     return {"ok": True}
 
@@ -15548,6 +15742,7 @@ async def save_link_credential(aid: int, body: dict):
     if len(user) > 256 or len(secret) > 256:
         raise HTTPException(400, "用户名或安全码过长")
     try:
+        _save_ai_snapshot(aid, dict(row), "修改凭据")
         set_link_credential(aid, user, secret)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
@@ -15929,19 +16124,51 @@ async def emby_account_delete(account_id: int):
     return {"ok": True}
 
 
+@app.get("/api/emby/accounts/{account_id}/search")
+async def emby_account_search(account_id: int, q: str = "", limit: int = 20):
+    db = _emby_db()
+    account = emby_keepalive.get_account(db, account_id)
+    if not account:
+        raise HTTPException(404, "账号不存在")
+    try:
+        return {"ok": True, **await emby_keepalive.search_items(db, account, q, limit)}
+    except ValueError as error:
+        raise _emby_error(error)
+
+
+@app.post("/api/emby/accounts/{account_id}/next-episode")
+async def emby_account_next_episode(account_id: int):
+    db = _emby_db()
+    account = emby_keepalive.get_account(db, account_id)
+    if not account:
+        raise HTTPException(404, "账号不存在")
+    try:
+        return await emby_keepalive.refresh_next_episode_label(db, account)
+    except ValueError as error:
+        raise _emby_error(error)
+
+
 @app.post("/api/emby/accounts/{account_id}/run")
 async def emby_account_run(account_id: int, body: dict):
     db = _emby_db()
     account = emby_keepalive.get_account(db, account_id)
     if not account:
         raise HTTPException(404, "账号不存在")
-    probe = str((body or {}).get("mode") or "") == "probe"
+    body = body or {}
+    probe = str(body.get("mode") or "") == "probe"
+    item_id = str(body.get("item_id") or "").strip()[:120]
+    item_name = str(body.get("item_name") or "").strip()[:200]
+    media_source_id = str(body.get("media_source_id") or "").strip()[:120]
     try:
-        job_id = emby_keepalive.enqueue(db, account_id, "probe" if probe else "manual")
+        job_id = emby_keepalive.enqueue(db, account_id, "probe" if probe else "manual",
+                                        item_id=item_id, item_name=item_name,
+                                        media_source_id=media_source_id)
     except ValueError as error:
         raise _emby_error(error)
     await emby_keepalive.advance(db, get_runtime().id, _emby_ka_notify)
-    return {"ok": True, "job_id": job_id, "mode": "probe" if probe else "play"}
+    return {"ok": True, "job_id": job_id, "mode": "probe" if probe else "play",
+            "item_id": item_id, "item_name": item_name,
+            "media_source_id": media_source_id}
 
 
 @app.post("/api/emby/accounts/{account_id}/diagnose")
@@ -17172,8 +17399,14 @@ async def resolve_anomaly(aid: int, body: dict):
     if action == "disable":
         if active:
             await _stop_auto_task(aid)
-        db.execute("UPDATE automations SET enabled=0,next_run_at=0,last_status='stopped' WHERE id=?", (aid,))
-        db.commit()
+        current = dict(row)
+        try:
+            db.execute("UPDATE automations SET enabled=0,next_run_at=0,last_status='stopped' WHERE id=?", (aid,))
+            _save_ai_snapshot(aid, current, "健康中心停用", commit=False)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
         _maybe_notify_global_signin_summary()
         return {"ok": True, "action": action}
     today = now_local().strftime("%Y-%m-%d")
@@ -17369,7 +17602,8 @@ def _proxy_payload():
     return {"nodes": nodes, "active": proxy_active_id(), "active_label": proxy_label(),
             "local_label": "本机 IP（VPS 直连）",
             "per_account": proxy_per_account_on(), "accounts": _proxy_account_rows(),
-            "pro_nodes": pro, "emby_node": emby_choice, "emby_label": proxy_choice_label(emby_choice)}
+            "pro_nodes": pro, "emby_node": emby_choice, "emby_label": proxy_choice_label(emby_choice),
+            "ai_node": ai_egress_choice(), "ai_label": ai_egress_label()}
 
 
 @app.get("/api/proxy")
@@ -17421,14 +17655,15 @@ async def save_proxy_nodes(body: dict):
     active = proxy_active_id()
     if active and active not in seen:
         set_setting("proxy_active", "")
-    emby = (get_setting("proxy_emby_node", "") or "").strip()
-    if emby not in ("", "direct", "follow"):
-        # 保存基础节点时别误清仍然存在的 Pro 选择。
-        if emby.startswith("pro:"):
-            if not any(n["id"] == emby[4:] for n in proxy_pro_nodes()):
-                set_setting("proxy_emby_node", "")
-        elif emby not in seen:
-            set_setting("proxy_emby_node", "")
+    for key in ("proxy_emby_node", "proxy_ai_node"):
+        choice = (get_setting(key, "") or "").strip()
+        if choice not in ("", "direct", "follow"):
+            # 保存基础节点时别误清仍然存在的 Pro 选择。
+            if choice.startswith("pro:"):
+                if not any(n["id"] == choice[4:] for n in proxy_pro_nodes()):
+                    set_setting(key, "")
+            elif choice not in seen:
+                set_setting(key, "")
     return {"ok": True, "nodes": len(nodes), "active": proxy_active_id()}
 
 
@@ -17464,6 +17699,21 @@ async def set_proxy_emby(body: dict):
         set_setting("proxy_emby_node", target)
     return {"ok": True, "emby_node": (get_setting("proxy_emby_node", "") or "").strip(),
             "emby_label": proxy_choice_label(get_setting("proxy_emby_node", ""))}
+
+
+@app.post("/api/proxy/ai")
+async def set_proxy_ai(body: dict):
+    """AI API 专用出口：只影响 AI 请求，不影响 Telegram / Emby / 签到浏览器。"""
+    target = str((body or {}).get("node") or "").strip()
+    if target in ("", "direct"):
+        set_setting("proxy_ai_node", "")
+    elif target == "follow":
+        set_setting("proxy_ai_node", "follow")
+    else:
+        if not proxy_node_by_id(target):
+            raise HTTPException(404, "AI 出口节点不存在或内核未运行")
+        set_setting("proxy_ai_node", target)
+    return {"ok": True, "ai_node": ai_egress_choice(), "ai_label": ai_egress_label()}
 
 
 @app.post("/api/proxy/test")
@@ -17636,9 +17886,10 @@ async def save_proxy_pro_nodes(body: dict):
     active = proxy_active_id()
     if active.startswith("pro:") and active[4:] not in seen:
         set_setting("proxy_active", "")
-    emby = (get_setting("proxy_emby_node", "") or "").strip()
-    if emby.startswith("pro:") and emby[4:] not in seen:
-        set_setting("proxy_emby_node", "")
+    for key in ("proxy_emby_node", "proxy_ai_node"):
+        choice = (get_setting(key, "") or "").strip()
+        if choice.startswith("pro:") and choice[4:] not in seen:
+            set_setting(key, "")
     try:
         proxy_pro_apply()
     except Exception as error:
@@ -19058,33 +19309,39 @@ def _reconcile_provider_ids(valid_ids=None):
             elif not original and not valid_ids and row["enabled"]:
                 db.execute("UPDATE ai_flock_jobs SET enabled=0 WHERE rowid=?", (row["_rid"],))
                 runtime_changed += 1
-        for row in db.execute("SELECT rowid AS _rid,ai_flock_provider_ids,ai_flock_enabled FROM automations").fetchall():
+        for row in db.execute("SELECT rowid AS _rid,* FROM automations").fetchall():
             original = _csv(row["ai_flock_provider_ids"])
             filtered = [item for item in original if item in valid_ids]
             if original and not filtered:
+                _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
                 db.execute("UPDATE automations SET ai_flock_provider_ids='',ai_flock_enabled=0 WHERE rowid=?",
                            (row["_rid"],))
                 runtime_changed += 1
             elif filtered != original:
+                _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
                 db.execute("UPDATE automations SET ai_flock_provider_ids=? WHERE rowid=?",
                            (",".join(filtered), row["_rid"]))
                 runtime_changed += 1
             elif not original and not valid_ids and row["ai_flock_enabled"]:
+                _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
                 db.execute("UPDATE automations SET ai_flock_enabled=0 WHERE rowid=?", (row["_rid"],))
                 runtime_changed += 1
-        for row in db.execute("SELECT rowid AS _rid,ai_provider_ids,signin_recognition_mode,signin_captcha "
-                              "FROM automations WHERE type IN ('signin','signin_poem')").fetchall():
+        for row in db.execute("SELECT rowid AS _rid,* FROM automations "
+                              "WHERE type IN ('signin','signin_poem')").fetchall():
             original = _csv(row["ai_provider_ids"])
             filtered = [item for item in original if item in valid_ids]
             if original and not filtered:
+                _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
                 db.execute("UPDATE automations SET ai_provider_ids='',signin_recognition_mode='none',signin_captcha=0 "
                            "WHERE rowid=?", (row["_rid"],))
                 runtime_changed += 1
             elif filtered != original:
+                _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
                 db.execute("UPDATE automations SET ai_provider_ids=? WHERE rowid=?",
                            (",".join(filtered), row["_rid"]))
                 runtime_changed += 1
             elif not original and not valid_ids and _signin_recognition_mode(row) != "none":
+                _save_ai_snapshot(row["_rid"], dict(row), "AI API 清理", commit=False, db=db)
                 db.execute("UPDATE automations SET signin_recognition_mode='none',signin_captcha=0 WHERE rowid=?",
                            (row["_rid"],))
                 runtime_changed += 1
@@ -19251,9 +19508,19 @@ class _PinnedNetworkBackend:
         return await self.backend.sleep(seconds)
 
 
-async def _fetch_models_pinned(endpoint, key, address):
+async def _fetch_models_pinned(endpoint, key, address, proxy=""):
     import httpcore
     from urllib.parse import urlsplit
+    if proxy:
+        if httpx is None:
+            raise RuntimeError("服务器未安装 httpx，请重新安装项目依赖")
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False, proxy=proxy) as client:
+            response = await client.get(endpoint, headers={"Authorization": "Bearer " + key})
+            if response.status_code >= 400:
+                raise RuntimeError("模型列表请求失败（HTTP %s）" % response.status_code)
+            if len(response.content) > 1024 * 1024:
+                raise RuntimeError("模型列表响应超过 1MiB")
+            return response.content
     parsed = urlsplit(endpoint)
     target = parsed.path or "/"
     if parsed.query:
@@ -19306,7 +19573,9 @@ async def discover_ai_models(body: AIModelsInput):
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     try:
-        raw = await _fetch_models_pinned(endpoint, key, address)
+        model_proxy = ai_egress_url()
+        raw = await (_fetch_models_pinned(endpoint, key, address, model_proxy) if model_proxy
+                     else _fetch_models_pinned(endpoint, key, address))
         data = json.loads(raw)
         rows = data.get("data") if isinstance(data, dict) else None
         if not isinstance(rows, list):
@@ -19564,7 +19833,7 @@ def _dashboard_type_label(task_type):
               "scheduled_register": "定时抢注",
               "link_register": "链接抢注", "button_register": "按钮开注", "code_register": "兑换码",
               "grabcodes": "抢注监控", "redpacket": "红包", "custom": "自定义",
-              "keepalive": "群聊保号", "emby": "观看保活", "web_signin": "网页签到",
+              "keepalive": "群聊保号", "emby": "观看保号", "web_signin": "网页签到",
               "ai_flock": "AI 水群", "game": "群游戏"}
     return labels.get(str(task_type or ""), str(task_type or "任务"))
 
@@ -19637,12 +19906,46 @@ async def dashboard(days: int = 7):
 
     next_rows = db.execute(
         "SELECT id,name,type,target,next_run_at,last_status FROM automations "
-        "WHERE enabled=1 AND next_run_at>? ORDER BY next_run_at LIMIT 6", (now_ts,)).fetchall()
+        "WHERE enabled=1 AND next_run_at>? ORDER BY next_run_at LIMIT 12", (now_ts,)).fetchall()
     upcoming = [{"id": row["id"], "name": row["name"], "type": row["type"],
                  "type_label": _dashboard_type_label(row["type"]), "target": row["target"],
                  "next_run_at": row["next_run_at"], "last_status": row["last_status"],
                  "running": row["id"] in workers, "queued": row["id"] in queued_set}
                 for row in next_rows]
+    # 观看保号有独立账号表，排期不在 automations 里；把已启用账号的下次观看一并并入总览。
+    emby_live = {}
+    try:
+        for job in emby_keepalive.queue_snapshot(db):
+            emby_live[int(job["account_id"])] = job
+    except (sqlite3.OperationalError, TypeError, ValueError):
+        pass
+    try:
+        emby_rows = db.execute(
+            "SELECT id,name,next_run_at,retry_at,circuit_until,last_run_at,last_result "
+            "FROM emby_accounts WHERE enabled=1 ORDER BY id").fetchall()
+    except sqlite3.OperationalError:
+        emby_rows = []
+    for row in emby_rows:
+        aid = int(row["id"])
+        next_at = max(int(row["next_run_at"] or 0), int(row["retry_at"] or 0),
+                      int(row["circuit_until"] or 0))
+        job = emby_live.get(aid)
+        if not next_at and (not row["last_run_at"] or job):
+            next_at = now_ts
+        if next_at <= 0:
+            continue
+        # 已过期超过一小时的孤立排期不再占用「接下来」；正在排队/执行的仍保留。
+        if next_at <= now_ts - 3600 and not job:
+            continue
+        status = "running" if job and job["status"] == "running" else \
+                 "waiting" if job else (row["last_result"] or "")
+        upcoming.append({"id": aid, "name": row["name"], "type": "emby",
+                         "type_label": _dashboard_type_label("emby"), "target": "",
+                         "next_run_at": next_at, "last_status": status,
+                         "running": bool(job and job["status"] == "running"),
+                         "queued": bool(job and job["status"] == "waiting")})
+    upcoming.sort(key=lambda item: (int(item.get("next_run_at") or 0), str(item.get("name") or "")))
+    upcoming = upcoming[:6]
 
     issue_rows = db.execute(
         "SELECT * FROM automations WHERE enabled=1 AND (last_status IN ('failed','unconfirmed','interrupted') "
@@ -19937,13 +20240,51 @@ async def export_logs(kind: str = "", q: str = ""):
 _MOBILE_UA_RE = re.compile(r"Mobile|Android|iPhone|iPod|Windows Phone|HarmonyOS", re.I)
 
 
+def _panel_version() -> str:
+    try:
+        return (BASE / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
 def _desktop_css_href() -> str:
     """样式地址带版本号，升级后不会被 CDN 或浏览器旧缓存卡住。"""
-    try:
-        version = (BASE / "VERSION").read_text(encoding="utf-8").strip()
-    except OSError:
-        version = ""
+    version = _panel_version()
     return "/desktop.css" + (f"?v={version}" if version else "")
+
+
+def _static_asset_version() -> str:
+    """按静态文件内容取短哈希。
+
+    同一 VERSION 内做静默修复时，内容一变 URL 就变，不会被 CDN/浏览器
+    4 小时缓存卡住；不依赖版本号，避免为了刷新缓存被迫升版本。
+    """
+    digest = hashlib.sha256()
+    found = False
+    for rel in ("server.css", "server.js", "vendor/xterm.js",
+                "vendor/addon-fit.js", "vendor/xterm.css"):
+        path = BASE / "web" / "static" / rel
+        try:
+            digest.update(path.read_bytes())
+            found = True
+        except OSError:
+            pass
+    return digest.hexdigest()[:12] if found else _panel_version()
+
+
+def _version_static_assets(html: str) -> str:
+    """给前端静态资源加内容哈希，绕开 CDN/浏览器对旧 JS/CSS 的强缓存。
+
+    生产环境经 Cloudflare 时，静态响应会被叠加 4 小时 Browser Cache TTL；
+    只改 HTML 而不换 JS URL，会出现新按钮配旧脚本、点击静默无效。
+    """
+    version = _static_asset_version()
+    if not version:
+        return html
+    for asset in ("server.css", "server.js", "vendor/xterm.js",
+                  "vendor/addon-fit.js", "vendor/xterm.css"):
+        html = html.replace(f'"/static/{asset}"', f'"/static/{asset}?v={version}"')
+    return html
 
 
 def _wants_desktop_ui(request: Request) -> bool:
@@ -19960,6 +20301,7 @@ def _wants_desktop_ui(request: Request) -> bool:
 async def index(request: Request):
     # 面板是单文件前端，缓存住旧 HTML 会让新功能"看不见"，必须每次都向服务端确认。
     html = (BASE / "web" / "index.html").read_text(encoding="utf-8")
+    html = _version_static_assets(html)
     if _wants_desktop_ui(request):
         link = f'  <link rel="stylesheet" href="{_desktop_css_href()}">\n</head>'
         html = html.replace("</head>", link, 1)
@@ -20016,6 +20358,40 @@ async def desktop_css():
     """桌面工作台样式单独下发，手机端不加载。"""
     return FileResponse(BASE / "web" / "desktop.css", media_type="text/css",
                         headers={"Cache-Control": "no-cache, must-revalidate"})
+
+
+@app.get("/static/server.css")
+async def server_console_css():
+    return FileResponse(BASE / "web" / "static" / "server.css", media_type="text/css",
+                        headers={"Cache-Control": "no-cache, must-revalidate"})
+
+
+@app.get("/static/server.js")
+async def server_console_js():
+    return FileResponse(BASE / "web" / "static" / "server.js",
+                        media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache, must-revalidate"})
+
+
+@app.get("/static/vendor/xterm.js")
+async def server_xterm_js():
+    return FileResponse(BASE / "web" / "static" / "vendor" / "xterm.js",
+                        media_type="application/javascript",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/static/vendor/addon-fit.js")
+async def server_xterm_fit_js():
+    return FileResponse(BASE / "web" / "static" / "vendor" / "addon-fit.js",
+                        media_type="application/javascript",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/static/vendor/xterm.css")
+async def server_xterm_css():
+    return FileResponse(BASE / "web" / "static" / "vendor" / "xterm.css",
+                        media_type="text/css",
+                        headers={"Cache-Control": "public, max-age=86400"})
 
 
 # ---------------- 在线更新 ----------------
@@ -20873,6 +21249,58 @@ async def avatar():
     return FileResponse(file, media_type="image/jpeg")
 
 
+_GROUP_AVATAR_CACHE = {}
+_GROUP_AVATAR_TTL = 6 * 3600
+_GROUP_AVATAR_MISS_TTL = 5 * 60
+_GROUP_AVATAR_LIMIT = 256
+
+
+def _image_media_type(data):
+    if not data:
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/jpeg"
+
+
+@app.get("/group-avatar")
+async def group_avatar(chat_id: str = "", big: int = 0):
+    """Authenticated group photo proxy. HTML <img> can only pass account_id here."""
+    chat_id = str(chat_id or "").strip()
+    try:
+        entity_id = int(chat_id)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "无效的群 ID") from None
+    runtime = get_runtime()
+    if runtime.client is None or runtime.tg_state.get("phase") != "ready":
+        raise HTTPException(409, "TG 尚未登录")
+    key = (runtime.id, chat_id, 1 if big else 0)
+    now = time.time()
+    hit = _GROUP_AVATAR_CACHE.get(key)
+    if hit and now - hit[0] <= (_GROUP_AVATAR_TTL if hit[1] else _GROUP_AVATAR_MISS_TTL):
+        data, media_type = hit[1], hit[2]
+    else:
+        try:
+            entity = await runtime.client.get_entity(entity_id)
+            data = await runtime.client.download_profile_photo(
+                entity, file=bytes, download_big=bool(big))
+        except Exception:
+            data = None
+        media_type = _image_media_type(data)
+        if len(_GROUP_AVATAR_CACHE) >= _GROUP_AVATAR_LIMIT:
+            oldest = min(_GROUP_AVATAR_CACHE, key=lambda k: _GROUP_AVATAR_CACHE[k][0])
+            _GROUP_AVATAR_CACHE.pop(oldest, None)
+        _GROUP_AVATAR_CACHE[key] = (now, data, media_type)
+    if not data:
+        raise HTTPException(404, "该群没有头像", headers={"Cache-Control": "private, max-age=300"})
+    return Response(data, media_type=media_type,
+                    headers={"Cache-Control": "private, max-age=21600"})
+
+
 # 独立路由模块统一使用当前账号任务库，图标设置则固定 root。
 from task_management import build_task_router
 from icon_library import build_icon_router
@@ -20882,6 +21310,7 @@ app.include_router(build_task_router(
     invalidate_cache, _reset_auto_schedule, get_running_task_ids,
     account_info=lambda: {"id": get_current_account_id(), "label": get_current_account_label()},
     reconcile_groups=_reconcile_group_configuration,
+    save_snapshot=lambda aid, row, source: _save_ai_snapshot(aid, row, source, commit=False),
 ))
 
 
@@ -20953,6 +21382,94 @@ async def _ops_call_ai(prompt):
     return ai_redact(str(raw or ""), secrets_list, None)
 
 
+
+
+def _ops_task_payload(row):
+    cols = _AUTO_COLS.split(",")
+    return {col: row[col] for col in cols if col in row.keys()}
+
+
+def _ops_task_tool(action, payload):
+    """巡检读取/修改任务配置的唯一结构化入口。
+
+    读取不脱敏任务字段，方便 AI 解释用户自己的配置；写入只走
+    `_ai_update_task_with_snapshot`，失败与快照写入在同一个事务里回滚。
+    """
+    db = get_account_db()
+    payload = payload or {}
+    try:
+        if action == "list":
+            query = str(payload.get("query") or "").strip()
+            like = "%" + query.replace("%", "\\%").replace("_", "\\_") + "%"
+            rows = db.execute(
+                "SELECT id,name,type,enabled,target,groups,keywords,last_at,last_status "
+                "FROM automations WHERE ?='' OR name LIKE ? ESCAPE '\\' OR target LIKE ? ESCAPE '\\' "
+                "OR keywords LIKE ? ESCAPE '\\' OR CAST(id AS TEXT)=? "
+                "ORDER BY id DESC LIMIT 80",
+                (query, like, like, like, query)).fetchall()
+            items = []
+            for row in rows:
+                item = dict(row)
+                item["type_label"] = _dashboard_type_label(item.get("type"))
+                items.append(item)
+            return {"ok": True, "count": len(items), "items": items,
+                    "hint": "需要完整字段时用 task_get，不要凭摘要猜。"}
+        if action == "get":
+            aid = int(payload.get("id") or 0)
+            row = db.execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
+            if row is None:
+                return {"ok": False, "error": "任务 #%s 不存在" % aid}
+            task = _ops_task_payload(row)
+            task["id"] = aid
+            task["type_label"] = _dashboard_type_label(task.get("type"))
+            task["link_credential_set"] = bool(get_link_credential(aid).get("u"))
+            snap = db.execute(
+                "SELECT created_at,source FROM ai_config_snapshots WHERE task_id=?", (aid,)).fetchone()
+            if snap:
+                task["snapshot"] = {"at": int(snap["created_at"] or 0), "source": snap["source"] or ""}
+            return {"ok": True, "task": task}
+        if action in ("preview", "apply"):
+            aid = int(payload.get("id") or 0)
+            fields = payload.get("fields") if isinstance(payload.get("fields"), dict) else {}
+            cols = _AUTO_COLS.split(",")
+            unknown = sorted(set(fields) - set(cols))
+            if unknown:
+                return {"ok": False, "error": "这些字段不允许修改：" + "、".join(unknown)}
+            row = db.execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
+            if row is None:
+                return {"ok": False, "error": "任务 #%s 不存在" % aid}
+            current = _ops_task_payload(row)
+            data = dict(current)
+            data.update(fields)
+            body = AutoIn(**data)
+            _valid_auto(body)
+            after = dict(zip(cols, _auto_vals(body)))
+            changed = [key for key in cols if current.get(key) != after.get(key)]
+            diff = [{"field": key, "before": current.get(key), "after": after.get(key)}
+                    for key in changed]
+            if action == "preview":
+                return {"ok": True, "task_id": aid, "name": after.get("name") or "",
+                        "changed": changed, "diff": diff,
+                        "message": "已生成预案，尚未写入；需要用户确认后才能应用。"}
+            if not changed:
+                return {"ok": True, "task_id": aid, "changed": [], "snapshot_saved": False,
+                        "message": "配置没有变化，不需要写库。"}
+            before, model = _ai_update_task_with_snapshot(aid, fields, "巡检修改")
+            final = dict(zip(cols, _auto_vals(model)))
+            final_changed = [key for key in cols if before.get(key) != final.get(key)]
+            return {"ok": True, "task_id": aid, "name": final.get("name") or "",
+                    "changed": final_changed, "snapshot_saved": True,
+                    "snapshot_source": "巡检修改",
+                    "message": "已修改并保存修改前完整快照，可在任务卡点「回退」。"}
+        return {"ok": False, "error": "未知任务工具动作：" + str(action)}
+    except HTTPException as error:
+        detail = error.detail
+        if isinstance(detail, dict):
+            detail = detail.get("message") or json.dumps(detail, ensure_ascii=False)
+        return {"ok": False, "error": str(detail)[:800]}
+    except Exception as error:
+        return {"ok": False, "error": str(error)[:800]}
+
 ops_service = ai_ops.OpsService(
     BASE, DATA, conn, _ops_call_ai, BASE / "docs" / "AI_PROJECT_KNOWLEDGE.md",
     lambda: [r for r in account_registry.accounts.values() if not r.closing],
@@ -20963,13 +21480,20 @@ ops_service = ai_ops.OpsService(
         "(SELECT content FROM hits h WHERE h.rule_id=-a.id ORDER BY h.id DESC LIMIT 1) AS last_result "
         "FROM automations a ORDER BY a.id DESC LIMIT 60").fetchall()],
     root_get_setting, root_set_setting,
+    task_tools=_ops_task_tool,
 )
 
 
 class OpsChatIn(BaseModel):
     chat_id: str = Field(default="", max_length=128)
-    message: str = Field(..., min_length=1, max_length=12000)
+    message: str = Field(default="", max_length=12000)
     mode: str = Field(default="base", max_length=16)
+    images: List[str] = Field(default_factory=list, max_length=4)
+
+
+class OpsImageIn(BaseModel):
+    data: str = Field(..., min_length=32, max_length=ai_ops.MAX_IMAGE_BYTES * 4 // 3 + 4096)
+    chat_id: str = Field(default="", max_length=128)
 
 
 class OpsConfigIn(BaseModel):
@@ -20985,6 +21509,15 @@ async def get_ops_ai():
             "examples": ai_ops.build_prompt_examples()}
 
 
+@app.get("/api/ai/ops/summary")
+async def get_ops_ai_summary():
+    """设置入口只需要当前工作方式，不加载对话和提示词示例。"""
+    cfg = ops_service.config()
+    return {"ok": True, "mode": str(cfg.get("mode") or "base"),
+            "plus_ready": bool((cfg.get("plus") or {}).get("ready")),
+            "pro_ready": bool((cfg.get("pro") or {}).get("ready"))}
+
+
 @app.post("/api/ai/ops/config")
 async def save_ops_ai_config(body: OpsConfigIn):
     try:
@@ -20995,16 +21528,57 @@ async def save_ops_ai_config(body: OpsConfigIn):
         raise HTTPException(422, str(error)) from None
 
 
+@app.post("/api/ai/ops/images")
+async def upload_ops_image(body: OpsImageIn):
+    try:
+        return await _to_thread(ops_service.save_image, body.data,
+                                get_current_account_id(), body.chat_id.strip())
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@app.get("/api/ai/ops/images/{image_id}")
+async def get_ops_image(image_id: str):
+    current = get_current_account_id()
+    row = ops_service.db.execute(
+        "SELECT account_id FROM ai_ops_images WHERE id=?", (image_id,)).fetchone()
+    if row is None or row["account_id"] != current:
+        raise HTTPException(404, "图片不存在或已过期")
+    path = ops_service.image_path(image_id)
+    if path is None:
+        raise HTTPException(404, "图片已过期")
+    media = "image/png" if image_id.endswith(".png") else ("image/jpeg" if image_id.endswith(".jpg") else "image/webp")
+    return FileResponse(path, media_type=media,
+                        headers={"Cache-Control": "private, max-age=3600"})
+
+
 @app.post("/api/ai/ops/chat")
 async def ops_ai_chat(body: OpsChatIn):
     try:
         result = await ops_service.chat(get_current_account_id(), body.chat_id.strip(),
-                                       body.message, body.mode)
+                                       body.message, body.mode, images=body.images)
         return result
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
     except RuntimeError as error:
         raise HTTPException(502, str(error)[:1200]) from None
+
+
+@app.post("/api/ai/ops/chat/jobs")
+async def ops_ai_chat_job(body: OpsChatIn):
+    try:
+        return ops_service.start_chat(get_current_account_id(), body.chat_id.strip(),
+                                      body.message, body.mode, images=body.images)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@app.get("/api/ai/ops/jobs/{job_id}")
+async def get_ops_job(job_id: str):
+    data = ops_service.get_job(job_id, get_current_account_id())
+    if not data:
+        raise HTTPException(404, "后台任务不存在或不属于当前账号")
+    return {"ok": True, "job": data}
 
 
 @app.post("/api/ai/ops/deps/install")
@@ -21241,14 +21815,27 @@ async def ai_control_bulk_preview(body: AIBulkInput):
             "changes": changes, "warnings": warnings, "task_count": len(tasks)}
 
 
-def _save_ai_snapshot(task_id, row, source, commit=True):
-    """严格规定：AI 改任务前必须先落完整快照；每个任务只保留最近一次。"""
-    db = get_account_db()
+def _save_ai_snapshot(task_id, row, source, commit=True, db=None):
+    """严格规定：任何任务配置修改前都必须落完整快照；每个任务只保留最近一次。"""
+    db = db or get_account_db()
+    before = dict(row)
+    # 凭据不在 automations 表里，但同属任务配置；回退时要一起恢复。
+    credential = {}
+    try:
+        saved = db.execute("SELECT value FROM settings WHERE key=?",
+                           ("link_cred_%s" % int(task_id),)).fetchone()
+        if saved and saved["value"]:
+            value = json.loads(saved["value"])
+            if isinstance(value, dict):
+                credential = {"u": str(value.get("u") or ""), "s": str(value.get("s") or "")}
+    except Exception:
+        credential = {}
+    before["_link_credential"] = credential
     db.execute(
         "INSERT INTO ai_config_snapshots(task_id,created_at,source,before_json) VALUES(?,?,?,?) "
         "ON CONFLICT(task_id) DO UPDATE SET created_at=excluded.created_at,source=excluded.source,"
         "before_json=excluded.before_json",
-        (int(task_id), int(time.time()), str(source or "AI 修改"), json.dumps(dict(row), ensure_ascii=False)))
+        (int(task_id), int(time.time()), str(source or "AI 修改"), json.dumps(before, ensure_ascii=False)))
     if commit:
         db.commit()
 
@@ -21293,13 +21880,11 @@ def _clear_ai_snapshot(task_id, commit=True):
 
 @app.post("/api/autos/{aid}/rollback")
 async def rollback_ai_config(aid: int):
-    """回退该任务最近一次 AI 修改前的快照。"""
+    """回退该任务最近一次修改前的快照；已删除的任务也能恢复。"""
     row = get_account_db().execute("SELECT * FROM automations WHERE id=?", (aid,)).fetchone()
-    if row is None:
-        raise HTTPException(404, "任务不存在")
     snap = get_account_db().execute("SELECT * FROM ai_config_snapshots WHERE task_id=?", (aid,)).fetchone()
     if snap is None:
-        raise HTTPException(404, "这个任务没有可回退的 AI 快照")
+        raise HTTPException(404, "这个任务没有可回退的修改快照")
     if aid in get_runtime().auto_tasks:
         raise HTTPException(409, "任务正在执行，请完成后再回退")
     try:
@@ -21312,11 +21897,33 @@ async def rollback_ai_config(aid: int):
     missing = [col for col in cols if col not in before]
     if missing:
         raise HTTPException(422, "快照字段不完整，无法回退")
-    get_account_db().execute(
-        "UPDATE automations SET " + ",".join(col + "=?" for col in cols) + " WHERE id=?",
-        ([before.get(col) for col in cols] + [aid]))
+    had_credential = "_link_credential" in before
+    saved_credential = before.pop("_link_credential", None)
+    if row is None:
+        get_account_db().execute(
+            "INSERT INTO automations(id," + _AUTO_COLS + ",created_at) VALUES(" +
+            ",".join("?" * (len(cols) + 2)) + ")",
+            [aid, *[before.get(col) for col in cols],
+             int(before.get("created_at") or time.time())])
+    else:
+        get_account_db().execute(
+            "UPDATE automations SET " + ",".join(col + "=?" for col in cols) + " WHERE id=?",
+            ([before.get(col) for col in cols] + [aid]))
     get_account_db().execute("DELETE FROM ai_config_snapshots WHERE task_id=?", (aid,))
     get_account_db().commit()
+    if had_credential:
+        credential = saved_credential if isinstance(saved_credential, dict) else {}
+        user = str(credential.get("u") or "").strip()
+        secret = str(credential.get("s") or "").strip()
+        key = "link_cred_%s" % int(aid)
+        db = get_account_db()
+        if user and secret:
+            value = json.dumps({"u": user, "s": secret}, ensure_ascii=False)
+            db.execute("INSERT INTO settings(key,value) VALUES(?,?) "
+                       "ON CONFLICT(key) DO UPDATE SET value=?", (key, value, value))
+        else:
+            db.execute("DELETE FROM settings WHERE key=?", (key,))
+        db.commit()
     _reset_auto_schedule(aid)
     return {"ok": True, "restored": aid, "snapshot_at": int(snap["created_at"] or 0)}
 
