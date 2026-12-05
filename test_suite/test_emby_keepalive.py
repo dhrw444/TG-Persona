@@ -313,6 +313,62 @@ class RhythmTests(unittest.TestCase):
         self.assertGreater(len(hours), 6)
 
 
+class IconTests(unittest.TestCase):
+    def test_icon_url_round_trip_and_clear(self):
+        db = make_db()
+        row = account_row(db, name="带图标", icon_url="https://cdn.example.com/emby.png")
+        self.assertEqual(row["icon_url"], "https://cdn.example.com/emby.png")
+        listed = {a["name"]: a for a in ka.list_accounts(db)}
+        self.assertEqual(listed["带图标"]["icon_url"], "https://cdn.example.com/emby.png")
+        updated = ka.update_account(db, row["id"], {"icon_url": ""})
+        self.assertEqual(updated["icon_url"], "")
+
+    def test_icon_url_rejects_unsafe_values(self):
+        db = make_db()
+        for bad in ("javascript:alert(1)", "ftp://example.com/x.png",
+                    "http://user:pass@example.com/x.png", "https://example.com/a b.png"):
+            with self.assertRaises(ValueError):
+                ka.create_account(db, {"name": "坏图标", "base_url": "https://emby.example.com",
+                                       "template_key": "senplayer", "icon_url": bad})
+        row = account_row(db, name="已有图标")
+        for bad in ("data:image/png;base64,abc", "//example.com/x.png", "<img src=x>"):
+            with self.assertRaises(ValueError):
+                ka.update_account(db, row["id"], {"icon_url": bad})
+
+
+class ProbeScheduleTests(unittest.TestCase):
+    def _fixed_account(self):
+        db = make_db()
+        account = account_row(db, name="只测连通")
+        future = int(time.time()) + 7 * 86400
+        db.execute("UPDATE emby_accounts SET next_run_at=?, retry_at=?, last_run_at=?, "
+                   "last_result='success', last_detail='原排期详情', fail_count=2, "
+                   "circuit_until=0 WHERE id=?",
+                   (future, 0, future - 3600, account["id"]))
+        db.commit()
+        return db, ka.get_account(db, account["id"])
+
+    def _assert_unchanged(self, before, after):
+        for key in ("next_run_at", "retry_at", "last_run_at", "last_result",
+                    "last_detail", "fail_count", "circuit_until"):
+            self.assertEqual(after[key], before[key], key)
+
+    def test_probe_success_does_not_touch_schedule_or_status(self):
+        db, before = self._fixed_account()
+        ka._finish(db, "test", before, 0, {"ok": True, "msg": "连通正常"},
+                   ka.get_config(db), None, probe=True)
+        after = ka.get_account(db, before["id"])
+        self._assert_unchanged(before, after)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM emby_runs").fetchone()[0], 1)
+
+    def test_probe_failure_does_not_create_retry_or_advance_schedule(self):
+        db, before = self._fixed_account()
+        ka._finish(db, "test", before, 0, {"ok": False, "msg": "登录失败"},
+                   ka.get_config(db), None, probe=True)
+        after = ka.get_account(db, before["id"])
+        self._assert_unchanged(before, after)
+
+
 class DurationTests(unittest.TestCase):
     def test_task_options_are_per_account(self):
         db = make_db()
@@ -782,6 +838,39 @@ class WatchWindowTests(unittest.IsolatedAsyncioTestCase):
             await ka.tick(self.db, "test-window")
         row = ka.get_account(self.db, account["id"])
         self.assertGreater(row["next_run_at"], ts)
+        jobs = self.db.execute("SELECT * FROM emby_jobs WHERE account_id=?", (account["id"],)).fetchall()
+        self.assertEqual(len(jobs), 0)
+
+    async def test_save_config_reschedules_future_runs_into_window(self):
+        account = account_row(self.db)
+        now = int(datetime(2026, 12, 5, 9, 51).timestamp())
+        future = int(datetime(2026, 12, 9, 21, 12).timestamp())
+        inside = int(datetime(2026, 12, 6, 5, 13).timestamp())
+        self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (future, account["id"]))
+        self.db.commit()
+        with patch.object(ka, "_now", return_value=now):
+            ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
+        row = ka.get_account(self.db, account["id"])
+        self.assertEqual(row["next_run_at"], int(datetime(2026, 12, 10, 1, 0).timestamp()))
+
+        self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (inside, account["id"]))
+        self.db.commit()
+        with patch.object(ka, "_now", return_value=now):
+            ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
+        row = ka.get_account(self.db, account["id"])
+        self.assertEqual(row["next_run_at"], inside)
+
+    async def test_tick_reschedules_future_runs_outside_window(self):
+        account = account_row(self.db)
+        now = int(datetime(2026, 12, 5, 9, 51).timestamp())
+        future = int(datetime(2026, 12, 5, 15, 57).timestamp())
+        self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (future, account["id"]))
+        self.db.commit()
+        ka.save_config(self.db, {"window_enabled": 1, "window_start": "01:00", "window_end": "06:00"})
+        with patch.object(ka, "_now", return_value=now):
+            await ka.tick(self.db, "test-window-future")
+        row = ka.get_account(self.db, account["id"])
+        self.assertEqual(row["next_run_at"], int(datetime(2026, 12, 6, 1, 0).timestamp()))
         jobs = self.db.execute("SELECT * FROM emby_jobs WHERE account_id=?", (account["id"],)).fetchall()
         self.assertEqual(len(jobs), 0)
 
@@ -1400,6 +1489,85 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual(ka.queue_snapshot(self.db)[0]["status"], "running")
         self.assertEqual(run.await_count, 1)
+
+    async def test_immediate_with_free_slot_enqueues_priority_and_starts(self):
+        account = account_row(self.db)
+        future = int(time.time()) + 3600
+        self.db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (future, account["id"]))
+        self.db.commit()
+        result = ka.request_immediate(self.db, account["id"], confirm=False)
+        self.assertEqual(result["state"], "queued")
+        self.assertEqual(result["concurrency"], 1)
+        row = self.db.execute("SELECT * FROM emby_jobs WHERE id=?", (result["job_id"],)).fetchone()
+        self.assertEqual(row["priority"], 1)
+        self.assertEqual(row["kind"], "manual")
+        self.assertLessEqual(ka.get_account(self.db, account["id"])["next_run_at"], int(time.time()) + 1)
+        with patch.object(ka, "_run_job", new=AsyncMock()):
+            await ka.advance(self.db, "test")
+            await asyncio.sleep(0)
+        row = self.db.execute("SELECT status FROM emby_jobs WHERE id=?", (result["job_id"],)).fetchone()
+        self.assertEqual(row["status"], "running")
+
+    async def test_immediate_when_full_requires_confirm_without_writes(self):
+        first = account_row(self.db, name="A")
+        second = account_row(self.db, name="B")
+        ka.enqueue(self.db, first["id"], "manual")
+        self.db.execute("UPDATE emby_jobs SET status='running' WHERE account_id=?", (first["id"],))
+        self.db.commit()
+        before = ka.get_account(self.db, second["id"])["next_run_at"]
+        result = ka.request_immediate(self.db, second["id"], confirm=False)
+        self.assertEqual(result["state"], "needs_confirm")
+        self.assertEqual((result["running"], result["concurrency"]), (1, 1))
+        self.assertIsNone(self.db.execute("SELECT 1 FROM emby_jobs WHERE account_id=?",
+                                          (second["id"],)).fetchone())
+        self.assertEqual(ka.get_account(self.db, second["id"])["next_run_at"], before)
+
+    async def test_immediate_confirm_queues_first_and_starts_after_slot_frees(self):
+        first = account_row(self.db, name="A")
+        second = account_row(self.db, name="B")
+        third = account_row(self.db, name="C")
+        ka.enqueue(self.db, first["id"], "manual")
+        self.db.execute("UPDATE emby_jobs SET status='running' WHERE account_id=?", (first["id"],))
+        ka.enqueue(self.db, third["id"], "auto")
+        self.db.commit()
+        result = ka.request_immediate(self.db, second["id"], confirm=True)
+        self.assertEqual(result["state"], "queued")
+        row = self.db.execute("SELECT * FROM emby_jobs WHERE id=?", (result["job_id"],)).fetchone()
+        self.assertEqual((row["status"], row["priority"], row["kind"]), ("waiting", 1, "manual"))
+        self.assertGreater(ka.get_account(self.db, second["id"])["next_run_at"], 0)
+        self.db.execute("DELETE FROM emby_jobs WHERE account_id=?", (first["id"],))
+        self.db.commit()
+        with patch.object(ka, "_run_job", new=AsyncMock()):
+            await ka.advance(self.db, "test")
+            await asyncio.sleep(0)
+        second_job = self.db.execute("SELECT status FROM emby_jobs WHERE account_id=?",
+                                     (second["id"],)).fetchone()
+        third_job = self.db.execute("SELECT status FROM emby_jobs WHERE account_id=?",
+                                    (third["id"],)).fetchone()
+        self.assertEqual(second_job["status"], "running")
+        self.assertEqual(third_job["status"], "waiting")
+
+    async def test_immediate_promotes_existing_waiting_job(self):
+        account = account_row(self.db)
+        job_id = ka.enqueue(self.db, account["id"], "auto")
+        result = ka.request_immediate(self.db, account["id"], confirm=True)
+        self.assertEqual(result["state"], "queued")
+        self.assertTrue(result["promoted"])
+        self.assertEqual(result["job_id"], job_id)
+        rows = self.db.execute("SELECT * FROM emby_jobs WHERE account_id=?",
+                               (account["id"],)).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["priority"], rows[0]["kind"]), (1, "manual"))
+        self.assertGreater(ka.get_account(self.db, account["id"])["next_run_at"], 0)
+
+    async def test_run_job_advances_queue_after_finish(self):
+        account = account_row(self.db)
+        job = ka.enqueue(self.db, account["id"], "manual")
+        result = {"ok": True, "msg": "ok", "steps": [], "item": "", "play_sec": 1, "bytes": 0}
+        with patch.object(ka, "run_keepalive", new=AsyncMock(return_value=result)), \
+             patch.object(ka, "_finish"), patch.object(ka, "advance", new=AsyncMock()) as advance:
+            await ka._run_job(self.db, "test", job)
+        self.assertEqual(advance.await_count, 1)
 
 
 

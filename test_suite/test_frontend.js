@@ -6,7 +6,9 @@ const html=fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8');
 function cardOf(id){
   const start=html.indexOf('id="'+id+'"');
   if(start<0)return '';
-  const next=html.indexOf('<div class="fold sub-fold" id="',start+10);
+  const rest=html.slice(start+10);
+  const match=rest.search(/<div class="fold sub-fold[^"]*" id="/);
+  const next=match<0?-1:start+10+match;
   return html.slice(start,next<0?html.length:next);
 }
 function formOf(id){
@@ -178,6 +180,9 @@ async function test(name,fn){
     assert(area.includes('id="logKindMore"')&&area.includes('<option value="custom"'));
     for(const k of ['scheduled_register','link_register','button_register','code_register','grabcodes'])assert(!area.includes('data-k="'+k+'"'),k);
     assert.strictEqual((html.match(/id="logMore"/g)||[]).length,1);
+    assert(js.includes("document.querySelectorAll('#logSeg > button[data-k]')"),'日志计数只能更新分类按钮，不能覆盖自绘下拉触发器');
+    assert(js.includes("document.querySelectorAll('#logKindMore option[data-k]')"),'日志下拉计数要更新真实 select');
+    assert(!js.includes("document.querySelectorAll('#logMore option[data-k]')"),'不能把加载更早按钮当成下拉容器');
     const kinds=js.slice(js.indexOf('const LOG_KINDS={'),js.indexOf('};',js.indexOf('const LOG_KINDS={'))+2);
     assert(kinds.includes("grab:'抢注'"));
     for(const k of ['scheduled_register','link_register','button_register','code_register','cc_register','grabcodes'])assert(kinds.includes(k+":'抢注'"),k);
@@ -298,6 +303,12 @@ async function test(name,fn){
     assert(html.includes('if(panelLocked||pageIsHidden())return'));
     assert(html.includes("if(msg==='未登录面板'){const g=document.querySelector('#loginGate')"));
     assert(html.includes('panelLocked=true;stopPanelTimers()'));
+  });
+  await test('登录页密码不再触发浏览器保存错误凭据',async()=>{
+    assert(html.includes('.lg-secret{-webkit-text-security:disc;text-security:disc}'));
+    assert(html.includes('id="lgPw" class="lg-secret"')&&!html.includes('<input type="password" id="lgPw"'));
+    assert(html.includes('name="panel_access_key"')&&html.includes('name="panel_captcha"'));
+    assert(html.includes("if(!masked){el.type='password';el.setAttribute('autocomplete','new-password')}"));
   });
   await test('登录必须填写验证码，退出按钮有真实绑定',async()=>{
     assert(html.includes('id="btnPanelOut" onclick="btnPanelOut()"'));
@@ -1256,7 +1267,7 @@ async function test(name,fn){
   });
   await test('手动、秒级定时和监听群触发完整往返',async()=>{
     ex("setCustomTrigger('{\"mode\":\"manual\"}')");assert.deepStrictEqual(copy(ex('buildCustomTrigger()')),{mode:'manual'});
-    const schedule={mode:'schedule',at:'2026-12-03T09:08:07'};app.fixture=schedule;ex('setCustomTrigger(JSON.stringify(fixture))');assert.strictEqual(q('#cTriggerDate').value,'2026-12-03');assert.strictEqual(q('#cTriggerTime').value,'09:08');assert.strictEqual(q('#cTriggerSecond').value,'07');assert.deepStrictEqual(copy(ex('buildCustomTrigger()')),schedule);
+    const schedule={mode:'schedule',at:'2026-12-03T09:08:07'};app.fixture=schedule;ex('setCustomTrigger(JSON.stringify(fixture))');assert.strictEqual(q('#date').value,'2026-12-03');assert.strictEqual(q('#time').value,'09:08:07');assert.deepStrictEqual(copy(ex('buildCustomTrigger()')),schedule);
     const group={mode:'group',groups:['-1001','-1002'],sender:'bot',logic:'all',text:'开放.*注册',text_regex:true,button:'立即注册',button_regex:false,cooldown:45};app.fixture=group;ex('setCustomTrigger(JSON.stringify(fixture))');assert.deepStrictEqual(copy(ex('[...autoGroupSel.custom]')),group.groups);assert.deepStrictEqual(copy(ex('buildCustomTrigger()')),group);
     assert(!q('#cTriggerGroupFields').classList.contains('hidden'));assert(q('#cTriggerScheduleFields').classList.contains('hidden'));
   });
@@ -1478,7 +1489,7 @@ async function test(name,fn){
   });
   await test('按钮三模式保存回填且只读试运行不要求确认',async()=>{
     for(const id of ['sButtonMode','sPopupSuccess','sPopupFail','trButtonMode','brButtonMode','lkButtonMode','crButtonMode'])assert(html.includes('id="'+id+'"'));
-    assert(html.includes('AI 模式')&&html.includes('AI 兜底')&&html.includes('脚本模式（默认）'));
+    assert(html.includes('AI 模式')&&html.includes('AI 兜底')&&html.includes('脚本模式'));
     ex("selectedAccount='replay';accountEpoch++;autos=[{id:61,type:'signin',name:'回放签到',enabled:1,target:'@bot',button_mode:'fallback'}];autoReplayBusy.clear();autoReplayResults.clear()");
     const requests=[];app.api=async(p,o)=>{requests.push([p,o]);return {ok:true,dry_run:true,task:'回放签到',type:'signin',button_mode:'fallback',plan:['发送签到指令','按fallback模式选择按钮'],sources:[{target:'@bot',messages:[{id:8,text:'请选择功能',buttons:['Check now'],script_match:'',ai_needed:true,trigger_match:null}]}],notice:'只读试运行未发送消息、未点击按钮、未调用 AI'}};
     await ex("replayAuto(61,accountContext())");assert.strictEqual(requests[0][0],'/api/autos/61/replay');assert.strictEqual(requests[0][1].method,'POST');assert(ex('autoReplayResults.get(61)').includes('执行时需要 AI'));assert(ex('autoReplayResults.get(61)').includes('未调用 AI'));assert.strictEqual(ex('autoReplayBusy.size'),0);
@@ -1785,8 +1796,8 @@ async function test(name,fn){
     assert(html.includes('loadLearningFilter()'));
     assert(html.includes('/api/ai/flock/learning-filter'));
     assert(html.includes('memoryPinned'));
-    assert(html.includes('只看已固定'));
-    assert(html.includes('只看未固定'));
+    assert(html.includes('已固定'));
+    assert(html.includes('未固定'));
     assert(html.includes('pinned_count'));
     assert(html.includes('把这段记忆钉住'));
     assert(html.includes('peopleNormalEnabled'));
@@ -2198,16 +2209,49 @@ async function test(name,fn){
     assert(notify.includes('id="tgTestState"')&&notify.includes("testNotifyChannel('tg'"),'TG 要有独立测试按钮');
     assert(js.includes('async function testNotifyChannel('),'缺少通知测试函数');
     assert(js.includes("api('/api/notify/test'")&&js.includes("channel"),'测试按钮要接已保存配置接口');
+    assert(notify.includes('id="notifyProxyNode"')&&notify.includes('saveNotifyProxy(this.value)'),'通知要有独立出口选择');
+    assert(js.includes('function renderNotifyProxy(')&&js.includes("api('/api/proxy/notify'"),'通知出口要接独立接口');
+    assert(html.includes('「当前出口」覆盖范围：')&&html.includes('通知推送（Bark / TG，默认跟随'),'总出口要写清覆盖通知');
+    await ex("renderNotifyProxy({nodes:[{id:'us1',name:'美国节点',host:'1.2.3.4',port:1080}],pro_nodes:[],notify_node:'follow',active_label:'日本节点'})");
+    assert.strictEqual(ex("$('#notifyProxyBadge').textContent"),'跟随当前出口');
+    assert(ex("$('#notifyProxyHint').textContent").includes('国内 NAS'));
+    const notifyRequests=[];app.api=async(p,o)=>{notifyRequests.push([p,JSON.parse(o.body)]);return {notify_node:'us1',notify_label:'指定节点 · 美国节点'}};
+    await ex("saveNotifyProxy('us1')");
+    assert.deepStrictEqual(notifyRequests,[['/api/proxy/notify',{node:'us1'}]]);
     const act=cardOf('actCenterCard');
-    assert(act.indexOf('id="actReadBtn"')<act.indexOf('class="fold-b"'),'全部已读要移到活动中心标题栏');
-    assert(act.includes('markActivityRead(event)')&&js.includes('function markActivityRead(event)'),'标题栏按钮要阻止折叠');
+    assert(act.indexOf('id="actReadBtn"')>act.indexOf('class="fold-b"'),'全部已读要放在活动中心卡内，不再占标题栏');
+    assert(act.slice(0,act.indexOf('class="fold-b"')).indexOf('id="actReadBtn"')<0,'标题栏不能出现全部已读按钮');
+    assert(act.includes('markActivityRead(event)')&&js.includes('async function markActivityRead(event)'),'卡内按钮要接批量已读并防止误折叠');
+    assert(js.includes("api('/api/anomalies/ack_all'"),'全部已读要同步任务健康红点');
+    assert(js.includes('function initActReadDrag(')&&js.includes('ACT_READ_DRAG_LIMIT')&&js.includes('actPullTail'),'未读角标支持按住拖远已读');
+    assert(html.includes('#actUnread{position:relative;touch-action:none'),'未读角标要允许触摸拖拽而不滚页');
     assert(html.includes('id="embyKaSearch"')&&html.includes('onEmbyKaSearch(this.value)'),'观看保号账号卡要有搜索');
     assert(js.includes('embyKaExpanded')&&js.includes('data-emby-toggle'),'观看保号卡片要默认折叠并可展开');
     assert(js.includes("a.enabled&&a.next_run_at?'下次观看 "),'账号卡折叠头要保留状态与下次观看');
     assert(html.includes('id="kaSearch"')&&js.includes('function renderKaLists()'),'保活中心要有搜索并复用本地数据过滤');
     assert(js.includes('data-ka-sched-toggle')&&js.includes('data-ka-queue-toggle'),'保活中心排期和队列都要可折叠');
+    assert(html.includes('id="kaTabs"')&&html.includes('data-ka-tab="history"')&&html.includes('data-ka-tab="settings"'),'保活中心要用胶囊分页切换排期/队列/历史/设置');
+    assert(html.includes('>历史</button>')&&!html.includes('>最近记录</button>'),'分页文案统一为二字');
+    assert(html.includes('data-ka-pane="schedule"')&&html.includes('data-ka-pane="settings" hidden')&&html.includes('data-ka-pane="history" hidden'),'非当前分页要默认隐藏');
+    assert(js.includes('function setKaTab(')&&js.includes("pane.hidden=pane.dataset.kaPane!==tab"),'分页按钮要切换内容页');
     assert(html.includes('.logo-copy small{display:block!important;margin-top:4px;color:var(--dim);font-size:9px;font-weight:550;letter-spacing:.055em;white-space:nowrap;padding-left:5px}'),'副标题要和 wordmark 的 T 左缘对齐');
     assert(html.includes('@media(max-width:340px){.logo-copy small{font-size:8px;letter-spacing:0;padding-left:3.6px}'),'窄屏按缩放后的字标调整副标题缩进');
+  });
+  await test('长页面分页与签到批量操作位置',async()=>{
+    const globalPos=html.indexOf('id="signinGlobalCard"'),batchPos=html.indexOf('id="batchOpsCard"'),listPos=html.indexOf('id="aListSign"');
+    assert(globalPos>0&&batchPos>globalPos&&listPos>batchPos,'批量操作要放在统一时间卡下方、任务列表上方');
+    assert((html.match(/id="signinGlobalSave"/g)||[]).length===1,'统一时间保存按钮只能有一个');
+    const globalLine=html.slice(html.indexOf('class="signin-global-line"'),html.indexOf('id="signinGlobalFields"'));
+    assert(globalLine.includes('id="signinGlobalSummary"')&&globalLine.includes('id="signinGlobalSave"'),'保存按钮要和摘要同一行');
+    assert(html.includes('#batchOpsCard{margin:10px 0 0}'),'批量操作卡要有独立上间距');
+    assert(html.includes('id="aiLearnTabs"')&&['learn','memory','people','knowledge','owner'].every(k=>html.includes('data-ai-pane="'+k+'"')),'AI学习拓展要拆成五个分页');
+    assert((html.match(/class="fold sub-fold ai-tab-pane/g)||[]).length===5,'五个学习子卡都要带分页面板类');
+    assert(js.includes('function setLearnPane(')&&js.includes("el.classList.toggle('ai-on',on)"),'学习分页要切换面板和按钮选中态');
+    assert(html.includes('id="dashNextMore"')&&js.includes('dashNextExpanded?upcoming:upcoming.slice(0,5)'),'总览接下来默认只显示五条');
+    assert(html.includes("'/api/logs?n=30")&&html.includes('n=30&kind='),'日志首屏改为三十条');
+    assert(html.includes('id="kaSchedMore"')&&js.includes('kaSchedLimit=20')&&js.includes('function loadMoreKaSchedule()'),'保活排期首屏二十条并可加载更多');
+    ex('kaSchedLimit=20;loadMoreKaSchedule()');assert.strictEqual(ex('kaSchedLimit'),40);
+    assert(html.includes('#tab-autos.m-auto-sub #mAutoSub .mauto-detail-head{margin-top:18px}'),'自动化分类返回行要增加上留白');
   });
   await test('任务表单两列字段用栅格等宽且 URL 输入框走统一控件样式',async()=>{
     const html=fs.readFileSync('web/index.html','utf8');
@@ -2525,7 +2569,7 @@ async function test(name,fn){
     ex("renderFlockSkill({flock_learning_unlimited:'0'})");assert(!q('#waterAiSkillUnlimited').checked);assert(suffixes.every(s=>!q('#waterAiSkill'+s).disabled));
   });
   await test('鲸鱼和深度学习北京时间窗口严格校验，深度模式不禁用普通预算',async()=>{
-    const card=cardOf('flockLearningCard');for(const id of ['waterAiSkillUnlimitedStart','waterAiSkillUnlimitedEnd','waterAiSkillDeepEnabled','waterAiSkillDeepStart','waterAiSkillDeepEnd'])assert(card.includes('id="'+id+'"'));assert.strictEqual((card.match(/type="datetime-local"/g)||[]).length,4);assert((card.match(/北京时间/g)||[]).length>=8);for(const text of ['近期最多 200 条主人与群友消息','Token 消耗较高','到期自动关闭','上下文过长时会自动拆分','主人风格写入 skill.md','群内知识、话题与氛围写入 study.md'])assert(card.includes(text));
+    const card=cardOf('flockLearningCard');for(const id of ['waterAiSkillUnlimitedStart','waterAiSkillUnlimitedEnd','waterAiSkillDeepEnabled','waterAiSkillDeepStart','waterAiSkillDeepEnd'])assert(card.includes('id="'+id+'"'));assert.strictEqual((card.match(/<dt-picker /g)||[]).length,4);assert((card.match(/北京时间/g)||[]).length>=8);for(const text of ['近期最多 200 条主人与群友消息','Token 消耗较高','到期自动关闭','上下文过长时会自动拆分','主人风格写入 skill.md','群内知识、话题与氛围写入 study.md'])assert(card.includes(text));
     ex("resetFlockSkillForm();watchedGroups=[{chat_id:'-1001',name:'群'}];aiProviders=[{id:'0123456789abcdef',enabled:true}];waterAISkillGroupSel=new Set(['-1001'])");const suffixes=['BatchSize','MessageChars','SkillChars','MaxTokens'];q('#waterAiSkillDeepEnabled').checked=true;q('#waterAiSkillDeepStart').value='2026-12-01T10:00';q('#waterAiSkillDeepEnd').value='2026-12-01T11:00';assert(suffixes.every(s=>!q('#waterAiSkill'+s).disabled));let sent=0;app.api=async()=>{sent++;return {ok:true}};app.loadFlockSkill=async()=>{};
     for(const [prefix,start,end] of [['Unlimited','2026-12-01T10:00:30','2026-12-01T11:00'],['Unlimited','2026-02-30T10:00','2026-12-01T11:00'],['Deep','2026-12-01T11:00','2026-12-01T11:00'],['Deep','2026-12-01T12:00','2026-12-01T11:00']]){ex('resetFlockSkillForm()');ex("waterAISkillGroupSel=new Set(['-1001'])");q(prefix==='Unlimited'?'#waterAiSkillUnlimited':'#waterAiSkillDeepEnabled').checked=true;q('#waterAiSkill'+prefix+'Start').value=start;q('#waterAiSkill'+prefix+'End').value=end;await ex('saveFlockSkill()');assert.strictEqual(sent,0);assert(q('#toast').textContent.includes('开始早于结束')||q('#toast').textContent.includes('精确到分钟'))}
   });
@@ -2680,7 +2724,7 @@ async function test(name,fn){
     assert(js.includes("'/api/logs/export?kind='+encodeURIComponent(logKind)"));assert(js.includes("logQ?('&q='+encodeURIComponent(logQ))"));assert(js.includes("link.download='tg-persona-logs.csv'"));
     const req=[];app.api=async(p,o)=>{req.push([p,o]);return {hits:[{id:42,ts:1,action:'signin',ok:1,detail:{}}],has_more:true}};
     ex("logOpenIds.clear();document.querySelector('#logList').innerHTML='';logBefore=99;logHasMore=true");
-    await ex('loadMoreLogs()');assert(req[0][0].includes('before=99')&&req[0][0].includes('n=80'));assert.strictEqual(ex('logBefore'),42);assert(ex('logHasMore'));
+    await ex('loadMoreLogs()');assert(req[0][0].includes('before=99')&&req[0][0].includes('n=30'));assert.strictEqual(ex('logBefore'),42);assert(ex('logHasMore'));
     ex('logBefore=0;logHasMore=false;loadMoreLogs()');assert.strictEqual(req.length,1);
   });
   await test('AI用量按日功能线路展示且失败不破坏页面',async()=>{
@@ -3512,7 +3556,9 @@ async function test(name,fn){
   await test('规则和任务支持 JSON 模板导出与导入',async()=>{
     const main=fs.readFileSync(path.join(__dirname,'../main.py'),'utf8');
     assert(html.includes('id="templateFile"'),'自动化页要有模板文件选择器');
-    assert(html.includes('导入模板')&&html.includes('模板分享'),'要有模板导入入口和说明');
+    const autoCats=html.slice(html.indexOf('id="autoCats"'),html.indexOf('</div>',html.indexOf('id="autoCats"')));
+    assert(autoCats.includes('导入模板')&&autoCats.includes('pickTemplateFile()'),'导入模板要放在筛选行内');
+    assert(!html.includes('template-bar')&&!html.includes('模板分享'),'不再保留单独的模板分享说明卡');
     assert(html.includes("action('export','导出')"),'任务卡要有导出按钮');
     assert(html.includes('exportRuleTemplate('),'规则菜单要有导出模板');
     assert(html.includes("tpl.format!=='tg-persona-template'"),'导入前要校验模板格式');
@@ -3558,8 +3604,92 @@ async function test(name,fn){
     assert(!html.includes('introItem=targetName||await kaLastItem(id)'),'预演不能用上一次的旧片名');
     assert(html.includes('正在打开资源库')&&html.includes('正在打开剧集'),'预演固定文案要改成打开资源库和打开剧集');
     assert(html.includes('id="kaWindowOn"')&&html.includes('id="kaWindowStart"')&&html.includes('id="kaWindowEnd"'),'保活中心要有总时间范围');
+    assert(html.includes('class="ka-window-row"')&&html.includes('id="kaWindowStart"')&&html.includes("openTimePicker('kaWindowStart')")&&html.includes("openTimePicker('kaWindowEnd')"),'保活中心时间范围要复用现有自绘时间滚轮');
+    assert(!html.includes('openKaTimeSheet(')&&!html.includes('class="time-row"'),'保活中心不再保留旧版底部双列时间组件');
     assert(html.includes("window_enabled:Number")&&html.includes("window_start:$('#kaWindowStart').value"),'总时间范围要随设置保存');
     assert(backend.includes('def in_watch_window(')&&backend.includes('def next_window_start('),'后端要按总时间范围判断并推迟排期');
+  });
+  await test('面板时间与日期控件统一复用自绘组件',async()=>{
+    assert(html.includes("customElements.define('dt-picker'")&&html.includes('function openTimePicker(id, seconds)'),'要同时提供日期时间组件和带秒的时间滚轮');
+    for(const id of ['waterAiSkillUnlimitedStart','waterAiSkillUnlimitedEnd','waterAiSkillDeepStart','waterAiSkillDeepEnd','peopleHistoryStart','peopleHistoryEnd'])assert(html.includes('id="'+id+'"')&&html.includes(`<dt-picker id="${id}"`),'日期时间字段要使用 dt-picker：'+id);
+    assert(html.includes('id="date" type="date"')&&html.includes('id="time" value="00:00:00"')&&html.includes("openTimePicker('time', true)"),'自定义任务要改成日期和时分秒两个控件');
+    assert(!html.includes('id="cTriggerDate"')&&!html.includes('id="cTriggerTime"')&&!html.includes('id="cTriggerSecond"'),'自定义任务旧的三段触发控件要全部移除');
+    assert(html.includes("$('#date').value")&&html.includes("$('#time').value"),'自定义任务保存要直接读 date 和 time');
+    for(const id of ['kWinStart','kWinEnd','kaWindowStart','kaWindowEnd','unifiedBackupTime','autoBackupTime','sDigestTime','sQuietStart','sQuietEnd','waterAiSkillUploadTime','waterAiSkillDistillTime','knowledgeUploadTime','friendsUploadTime'])assert(html.includes(`id="${id}"`)&&html.includes(`openTimePicker('${id}')`),'纯时间字段要复用时间滚轮：'+id);
+    assert(html.includes('class="time-triple notify-times"')&&html.includes('class="ka-window-row"')&&html.includes('.notify-times>div:first-child{grid-column:1/-1}')&&html.includes('.ka-window-row>div:first-child{grid-column:1/-1}'),'推送汇总和保活范围要先整行，其余两个时间再并排');
+    assert(html.includes('id="waterAiSkillUploadEnabled"')&&html.includes('id="waterAiSkillDistillEnabled"')&&html.indexOf('id="waterAiSkillUploadTime"')>html.indexOf('id="waterAiSkillDistillEnabled"'),'上传和提炼要先排两个开关，再排两个时间');
+    assert(!html.includes('type="datetime-local"'),'目标日期时间字段不能再保留原生 datetime-local');
+  });
+  await test('观看保号编辑已有账号时先加载并回填身份模板',async()=>{
+    // 前面的用例把 loadEmbyTemplates 替换成空实现，这里恢复真实实现。
+    ex(slice('function loadEmbyTemplates(){','async function loadEmbyAccounts(){'));
+    const seen=[];
+    app.api=async p=>{
+      seen.push(p);
+      if(p==='/api/emby/templates')return {templates:[{key:'senplayer',name:'SenPlayer',client:'SenPlayer',version:'2.0.5',device:'iPhone',ua:'SenPlayer/2.0.5'}]};
+      throw new Error('unexpected '+p);
+    };
+    ex("embyTemplates=[];embyTemplatesPromise=null;embyEditingId=null;embyAccounts=[{id:7,name:'已有账号',base_url:'https://emby.example',username:'u',template_key:'senplayer',client:'EplayerX',version:'10.0.22',device:'iPhone',device_id:'keep-id',ua:'EplayerX/10.0.22',watch_mode:'latest',interval_days:3,stream_cap_mb:400,duration:{},enabled:1}]");
+    await ex('openEmbyForm(7)');
+    assert.strictEqual(q('#eTpl').value,'senplayer','编辑已有账号时要回填 template_key');
+    assert.strictEqual(q('#eClient').value,'EplayerX','打开时仍显示账号当前身份，等待用户主动套用模板');
+    ex("embyTemplates=[];embyTemplatesPromise=null");
+    await ex("applyEmbyTemplate('senplayer')");
+    assert.strictEqual(q('#eTpl').value,'senplayer','点套用后下拉要同步选中模板');
+    assert.strictEqual(q('#eClient').value,'SenPlayer');
+    assert.strictEqual(q('#eVersion').value,'2.0.5');
+    assert(seen.filter(p=>p==='/api/emby/templates').length>=2,'模板未加载时点套用要能补拉');
+  });
+  await test('观看保号任务状态已启用时直接显示下次排期',async()=>{
+    assert(html.includes("if(!a.enabled)return ['off','未启用']"),'未启用才显示状态文字');
+    assert(html.includes("const next=a.next_run_at?`下次 ${embyFmt(a.next_run_at)}`:'待首次执行'"),'已启用要生成下次排期文案');
+    assert(!html.includes("'已启用 · 下次 '"),'状态里不能再出现已启用前缀');
+  });
+  await test('观看保号任务编辑支持设置图标',async()=>{
+    assert(html.includes('id="eIconUrl"')&&html.includes('id="eIconPreview"'),'观看保号表单要有图标 URL 和预览');
+    assert(html.includes('function renderEmbyIconPreview()')&&html.includes('function openEmbyIconPicker()'),'要能预览和打开图标库');
+    assert(html.includes("icon_url:$('#eIconUrl').value.trim()"),'保存账号时要带 icon_url');
+    assert(html.includes("if(body.icon_url&&!safeHttpUrl(body.icon_url))"),'前端也要拦截非 HTTP(S) 图标');
+    assert(html.includes('data-emby-task-icon'),'账号卡要挂图标占位');
+    assert(html.includes('holder.appendChild(makeTaskIcon(a.name,a.icon_url))'),'账号卡要渲染任务图标');
+  });
+  await test('保活中心排期按由近到远排列',async()=>{
+  await test('保活中心立即执行复用自定义确认框并支持取消与排队',async()=>{
+    assert(html.includes('data-ka-run="${a.id}"'),'保活中心排期卡要有立即执行按钮');
+    assert(html.includes('class="ka-fold-head ka-sched-head"'),'排期卡头部要单独布局');
+    assert(html.includes('data-ka-sched-icon="${a.id}"'),'排期卡左侧要挂账号图标占位');
+    assert(html.includes('class="ka-sched-next"')&&html.includes('class="ka-sched-arrow"'),'下次排期要左移，展开三角要独占一列');
+    assert(html.indexOf('class="s ka-sched-rel"')<html.indexOf('class="ka-sched-next"'),'下次排期要排在约 xxx 天后下面');
+    assert(html.includes('.ka-sched-head .ka-now-btn{padding:6px 12px;font-size:11px;min-height:32px;border-radius:9px;margin-left:4px}'),'立即执行按钮要放大并左移');
+    assert(html.includes('.ka-sched-arrow{flex:0 0 26px;align-self:stretch;display:flex;align-items:center;justify-content:center;margin-left:2px}'),'展开三角要居中独占');
+    assert(html.includes('.ka-sched-head .task-icon{width:32px;height:32px}'),'排期卡图标要略微放大');
+    assert(html.includes("holder.appendChild(makeTaskIcon(a.name,a.icon_url))"),'排期卡要渲染账号图标');
+    assert(html.includes('if(schedSig!==kaSchedRenderSig)')&&html.includes('data-ka-sched-rel="${a.id}"'),'2 秒轮询要按签名跳过重绘，只原地更新相对时间');
+    assert(html.includes('function requestEmbyImmediate(id,btn)'),'缺少立即执行交互函数');
+    const code=slice('async function requestEmbyImmediate(id,btn){','async function kaLastItem(accountId){');
+    assert(!/\bconfirm\(/.test(code),'立即执行不能使用原生 confirm');
+    assert(code.includes("title:'当前已有任务在执行'"),'并发已满时要用自定义确认文案');
+    assert(code.includes('pcConfirm('),'并发已满时要复用 pcConfirm 弹窗');
+    const oldApi=app.api,oldRefresh=app.refreshKaCenter,oldToast=app.toast;
+    try{
+      ex("refreshKaCenter=async()=>{};embyAccounts=[{id:3,name:'账号C'}];__toasts=[];toast=(...a)=>__toasts.push(a)");
+      const requests=[];app.api=async(p,o)=>{requests.push([p,JSON.parse(o.body||'{}')]);return requests.length===1?{state:'needs_confirm',running:1,concurrency:1}:{state:'queued',job_id:9}};
+      pcBox.v=false;
+      await ex('requestEmbyImmediate(3,null)');
+      assert.strictEqual(requests.length,1,'取消确认后不能发第二次请求');
+      assert.deepStrictEqual(requests[0],['/api/emby/accounts/3/immediate',{}]);
+      assert(fullCalls.some(c=>c[0]==='pcConfirm'&&c[1]==='当前已有任务在执行'),'要弹自定义确认框');
+      pcBox.v=true;requests.length=0;
+      await ex('requestEmbyImmediate(3,null)');
+      assert.strictEqual(requests.length,2,'确认后要提交 confirm=true');
+      assert.deepStrictEqual(requests[1],['/api/emby/accounts/3/immediate',{confirm:true}]);
+      assert(ex('__toasts').some(x=>String(x[0]).includes('当前任务结束后立即执行')),'确认后要提示已进入等待队列');
+    }finally{app.api=oldApi;app.refreshKaCenter=oldRefresh;app.toast=oldToast}
+  });
+    assert(html.includes('function kaScheduleOrder(a,b)'),'排期排序要收口成独立函数');
+    assert.strictEqual((html.match(/\.sort\(kaScheduleOrder\)/g)||[]).length,2,'刷新和渲染两处都要按同一顺序');
+    assert(ex("kaScheduleOrder({id:2,next_run_at:'2000'},{id:1,next_run_at:'1000'})")>0,'后面的时间必须排在更远的位置');
+    assert(ex("kaScheduleOrder({id:2,next_run_at:1000},{id:1,next_run_at:2000})")<0,'更近的时间必须排在前面');
   });
   await test('长任务提交后台 job 并轮询到完成结果',async()=>{
     ex("selectedAccount='bg-job';accountEpoch++");
@@ -3572,6 +3702,68 @@ async function test(name,fn){
     assert(js.includes("runBackground('/api/ai/persona-preview'")&&js.includes("runBackground('/api/ai/persona-correction'"),'人格调音台要走后台');
     assert(js.includes("runBackground('/api/autos/'+id+'/test'")&&js.includes("runBackground('/api/web-signins/'+id+'/run'"),'任务测试和网页签到要走后台');
     assert(js.includes("runBackground('/api/ai/bulk-apply'")&&js.includes("runBackground('/api/ai/flock/skill/'+action")&&js.includes("runBackground('/api/ai/flock/study/layers'"),'批量应用、提炼和分层要走后台');
+  });
+  await test('原生选择框全部接入自绘智能选择器',async()=>{
+    const selects=(html.match(/<select\b/g)||[]).length;
+    assert.strictEqual(selects,54,'页面原生 select 数量应保持 54 个');
+    assert(html.includes('<style id="cs-select-styles">'),'缺少自绘选择器样式');
+    assert(html.includes('.cs-native{position:absolute!important'),'原生 select 必须视觉隐藏但保留表单值');
+    assert(html.includes('var FORCE_SHEET=new Set(['),'动态数据类 select 必须强制走底部面板');
+    assert(html.includes('function canSegment(select)'),'缺少短枚举分段判定');
+    assert(html.includes("var labels=options.map(function(option){return option.label})"),'分段判定必须基于真实 option 文案');
+    assert(html.includes('function openSheet(select,trigger)'),'缺少底部选择面板');
+    assert(html.includes('sheetSearchWrap.hidden=!searchable'),'长列表必须按选项数量显示搜索');
+    assert(html.includes("select.dispatchEvent(new Event('input'"),'选择后必须派发 input');
+    assert(html.includes("select.dispatchEvent(new Event('change'"),'选择后必须派发 change');
+    assert(html.includes('new MutationObserver(function(){syncSelect(select)})'),'动态 options 必须同步自绘控件');
+    assert(html.includes('.cs-sheet-search input{width:100%;min-height:43px;border:0!important'),'搜索框不能被全局 input 边框撑成双层');
+    assert(html.includes('document.addEventListener(\'reset\''),'表单 reset 后要恢复自绘控件显示');
+    assert(html.includes('<option value="0">不限制时间段</option><option value="1">只在时间段内</option>'),'保活时间范围两个选项文案必须等长，避免窄列换行不均');
+    for(const snippet of [
+      '<option value="all">全部通知</option><option value="fail">仅失败时</option><option value="off">都不通知</option>',
+      '<option value="all">全部</option><option value="pinned">已固定</option><option value="unpinned">未固定</option>',
+      '<option value="any">任何人</option><option value="bot">仅Bot</option><option value="user">仅用户</option>',
+      '<option value="60">分钟</option><option value="3600">小时</option><option value="86400">天数</option>'
+    ])assert(html.includes(snippet),'分段选项文案长度必须统一');
+    assert(html.includes("'aiProviderModelList','aiProviderProfile'"),'客户端伪装选项应走底部面板，避免四个不等长分段');
+  });
+  await test('自绘选择器修复顶栏皮肤、面板方角与自动弹原生菜单',async()=>{
+    assert(!html.includes('<header class="cs-sheet-head">'),'面板头不能使用 header 标签，否则会继承全局深色矩形底');
+    assert(html.includes('<div class="cs-sheet-head">'),'面板头应改为普通 div');
+    assert(/\.cs-sheet\{[^}]*overflow:hidden/.test(html),'底部面板必须裁切圆角内的背景');
+    assert(html.includes('#accountTop+.cs-control.cs-header .cs-trigger{'),'顶栏自绘触发器必须单独定义基础皮肤');
+    assert(html.includes('html[data-component="focus"] #accountTop+.cs-control.cs-header .cs-trigger'),'专注组件皮肤必须覆盖顶栏自绘触发器');
+    assert(html.includes('html[data-component="sketch"] #accountTop+.cs-control.cs-header .cs-trigger'),'手绘组件皮肤必须覆盖顶栏自绘触发器');
+    assert(!html.includes("$('#pTarget').focus()"),'打开诗词签到时不能聚焦原生 select，iOS 会自动弹系统菜单');
+    assert(!html.includes("$('#gdGroup').focus()"),'打开防群验证时不能聚焦原生 select，iOS 会自动弹系统菜单');
+  });
+  await test('手机端按钮组统一网格与任务更多菜单',async()=>{
+    assert(html.includes('<style id="button-layout-unified">'),'缺少统一按钮布局样式');
+    const css=html.slice(html.indexOf('<style id="button-layout-unified">'),html.indexOf('</style>',html.indexOf('<style id="button-layout-unified">')));
+    assert(css.includes('.ui-actions{display:grid!important'),'动作组必须是两列网格');
+    assert(css.includes('.ui-actions>button:only-child'),'单按钮必须占满整行');
+    assert(css.includes('.ui-actions>button:last-child:nth-child(odd)'),'奇数组末项必须占满整行');
+    assert(css.includes('.ui-task-actions'),'任务卡底栏必须有固定四列');
+    assert(css.includes('.auto-more-pop'),'更多菜单必须有独立浮层样式');
+    assert(html.includes('class="flex ui-actions ui-single"'),'签到主按钮与重跑按钮必须同组');
+    assert(html.includes('class="flex ui-actions ui-split"'),'保号主按钮与保活中心必须按 2:1 同排');
+    assert(html.includes('class="rules-head-actions ui-head-actions"'),'规则页标题按钮必须统一走标题动作区');
+    assert(js.includes("class=\"auto-actions ui-task-actions\""),'任务卡底栏必须固定试运行/停用/编辑/更多');
+    assert(js.includes('<details class="auto-more"><summary aria-label="更多操作">更多</summary>'),'任务卡必须提供更多菜单');
+    assert(js.includes('const moreActions=['),'回退/测试/复制/导出/删除必须收进更多');
+    assert(html.includes('id="button-layout-unified-js"'),'缺少按钮组归一化脚本');
+  });
+  await test('自动页状态区圆点、时间与占位对齐',async()=>{
+    assert(js.includes('function mAutoHubStatus'),'自动页状态需要独立渲染圆点和文字');
+    assert(js.includes("return d.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})"),'观看保号要显示真实下一次时间');
+    assert(!js.includes("return info.count+' 个'"),'自动页状态不能继续拼数量');
+    assert(js.includes("st.time?' is-time'"),'观看保号时间需要额外间距标记');
+    assert(js.includes("st.dot?'':' no-dot'"),'测能力/AI助手需要保留无圆点占位');
+    assert(html.includes('#mAutoHub .mset-state{'),'状态区必须有固定宽度样式');
+    assert(html.includes('width:calc(3.3em + 10px)'),'状态区宽度要容纳圆点和 01:00');
+    assert(html.includes('font-variant-numeric:tabular-nums'),'时间必须使用等宽数字');
+    assert(html.includes('#mAutoHub .mset-state.is-time .mset-state-text{padding-left:.3em}'),'时间与圆点要多留 0.3em');
+    assert(html.includes('#mAutoHub .mset-state.off .mset-dot'),'已关闭必须使用暗灰圆点');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));

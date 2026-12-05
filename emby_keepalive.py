@@ -22,7 +22,7 @@ import time
 import uuid
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlparse
 
 try:
     import httpx
@@ -103,7 +103,8 @@ CREATE TABLE IF NOT EXISTS emby_templates (
 );
 CREATE TABLE IF NOT EXISTS emby_accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL DEFAULT '', base_url TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '', icon_url TEXT NOT NULL DEFAULT '',
+    base_url TEXT NOT NULL DEFAULT '',
     username TEXT NOT NULL DEFAULT '', password TEXT NOT NULL DEFAULT '',
     api_key TEXT NOT NULL DEFAULT '', user_id TEXT NOT NULL DEFAULT '',
     access_token TEXT NOT NULL DEFAULT '',
@@ -135,6 +136,7 @@ CREATE TABLE IF NOT EXISTS emby_jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'auto',
     status TEXT NOT NULL DEFAULT 'waiting',
+    priority INTEGER NOT NULL DEFAULT 0,
     started_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0,
     item_id TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL DEFAULT '',
     target_item_id TEXT NOT NULL DEFAULT '', target_item_name TEXT NOT NULL DEFAULT '',
@@ -319,10 +321,30 @@ def _ensure_account_task_option_cols(db) -> None:
         log.warning("观看任务可选功能字段迁移失败", exc_info=True)
 
 
+_ACCOUNT_ICON_COLS = (
+    ("icon_url", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
+def _ensure_account_icon_cols(db) -> None:
+    """老库补列：任务图标只存 URL，不存图片本身。"""
+    try:
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_accounts)").fetchall()}
+        for name, decl in _ACCOUNT_ICON_COLS:
+            if name not in have:
+                db.execute("ALTER TABLE emby_accounts ADD COLUMN %s %s" % (name, decl))
+        db.commit()
+    except Exception:
+        log.warning("观看任务图标字段迁移失败", exc_info=True)
+
+
 _JOB_TARGET_COLS = (
     ("target_item_id", "TEXT NOT NULL DEFAULT ''"),
     ("target_item_name", "TEXT NOT NULL DEFAULT ''"),
     ("target_media_source_id", "TEXT NOT NULL DEFAULT ''"),
+)
+_JOB_QUEUE_COLS = (
+    ("priority", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 
@@ -348,6 +370,18 @@ def _ensure_job_target_cols(db) -> None:
         db.commit()
     except Exception:
         log.warning("观看任务指定影片字段迁移失败", exc_info=True)
+
+
+def _ensure_job_queue_cols(db) -> None:
+    """老库补列：priority=1 的等待任务会被调度器优先起跑。"""
+    try:
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_jobs)").fetchall()}
+        for name, decl in _JOB_QUEUE_COLS:
+            if name not in have:
+                db.execute("ALTER TABLE emby_jobs ADD COLUMN %s %s" % (name, decl))
+        db.commit()
+    except Exception:
+        log.warning("观看任务队列优先级字段迁移失败", exc_info=True)
 
 
 def _ensure_account_duration_cols(db) -> None:
@@ -408,7 +442,9 @@ def init_schema(db) -> None:
     _ensure_account_duration_cols(db)
     _ensure_account_task_option_cols(db)
     _ensure_account_watch_cols(db)
+    _ensure_account_icon_cols(db)
     _ensure_job_target_cols(db)
+    _ensure_job_queue_cols(db)
     _migrate_per_task_config(db)
     for key, name, client, version, device, ua in BUILTIN_TEMPLATES:
         db.execute(
@@ -774,6 +810,38 @@ def next_window_start(cfg: dict, ts: Optional[int] = None) -> int:
     return int(target.timestamp())
 
 
+def reschedule_outside_window(db, cfg: dict, ts: Optional[int] = None) -> int:
+    """把启用中、但下次排期落在时间范围外的账号移到下一次窗口开始。
+
+    只改自动排期，不碰正在执行/排队的任务。已到期的账号如果当前就在
+    窗口内，保持原值交给 tick 立即入队；否则推到下一次窗口开始。
+    返回实际更新的账号数。
+    """
+    if not _as_int((cfg or {}).get("window_enabled"), 0):
+        return 0
+    now = int(ts if ts is not None else _now())
+    changed = 0
+    rows = db.execute(
+        "SELECT id,next_run_at FROM emby_accounts WHERE enabled=1 AND next_run_at>0"
+    ).fetchall()
+    for row in rows:
+        next_at = int(row["next_run_at"] or 0)
+        if next_at <= now:
+            if in_watch_window(cfg, now):
+                continue
+            target = next_window_start(cfg, now)
+        else:
+            if in_watch_window(cfg, next_at):
+                continue
+            target = next_window_start(cfg, next_at)
+        if target == next_at:
+            continue
+        db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=? AND enabled=1",
+                   (target, row["id"]))
+        changed += 1
+    return changed
+
+
 def account_duration(account: dict) -> dict:
     """单个任务自己的观看时长配置（不再有全局默认）。"""
     def pick(field: str, default: int, lo: int, hi: int) -> int:
@@ -835,6 +903,8 @@ def save_config(db, patch: dict) -> dict:
         }
     db.execute("INSERT INTO settings(key,value) VALUES('emby_ka_config',?) "
                "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(cfg),))
+    # 保存时间范围后立即纠正已存在的未来排期，避免列表里继续显示窗口外时间。
+    reschedule_outside_window(db, cfg)
     db.commit()
     return cfg
 
@@ -971,10 +1041,33 @@ def _cap_payload(value) -> int:
     return max(20, min(1024, raw))
 
 
+ICON_URL_MAX = 2048
+
+
+def normalize_icon_url(value) -> str:
+    """任务图标只接受安全的 HTTP / HTTPS URL，空串表示恢复首字图标。"""
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    if len(raw) > ICON_URL_MAX:
+        raise ValueError("图标 URL 过长")
+    if re.search(r'[\x00-\x20\x7f<>"\'`\\]', raw):
+        raise ValueError("图标仅支持安全的 HTTP / HTTPS URL")
+    try:
+        parsed = urlparse(raw)
+    except Exception:
+        raise ValueError("图标仅支持安全的 HTTP / HTTPS URL")
+    if parsed.scheme not in ("http", "https") or not parsed.netloc \
+            or parsed.username or parsed.password:
+        raise ValueError("图标仅支持安全的 HTTP / HTTPS URL")
+    return raw
+
+
 def create_account(db, payload: dict) -> dict:
     name = str(payload.get("name") or "").strip()[:60]
     if not name:
         raise ValueError("账号名称不能为空")
+    icon_url = normalize_icon_url(payload.get("icon_url"))
     base = _normalize_base(payload.get("base_url"))
     mode = payload.get("mode") if payload.get("mode") in ("play", "probe") else "play"
     template_key = str(payload.get("template_key") or "").strip()
@@ -996,13 +1089,13 @@ def create_account(db, payload: dict) -> dict:
         ending = "keep"
     now = _now()
     cur = db.execute(
-        "INSERT INTO emby_accounts(name,base_url,username,password,api_key,user_id,access_token,"
+        "INSERT INTO emby_accounts(name,icon_url,base_url,username,password,api_key,user_id,access_token,"
         "client,device,version,ua,device_id,template_key,mode,enabled,interval_days,stream_cap_mb,"
         "clean_userdata,notify_mode,duration_mode,dur_min_sec,dur_max_sec,quota_days,quota_minutes,"
         "weak_net_mode,seek_mode,ending_action,watch_mode,watch_series_id,watch_series_name,"
         "next_run_at,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (name, base, str(payload.get("username") or "").strip()[:120],
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (name, icon_url, base, str(payload.get("username") or "").strip()[:120],
          str(payload.get("password") or ""), str(payload.get("api_key") or "").strip()[:400],
          str(payload.get("user_id") or "").strip()[:120], "",
          profile["client"], profile["device"], profile["version"], profile["ua"], profile["device_id"],
@@ -1102,6 +1195,8 @@ def update_account(db, account_id: int, payload: dict) -> dict:
         changes["clean_userdata"] = 0 if payload.get("clean_userdata") in (0, False, "0") else 1
     if "notify_mode" in payload and payload.get("notify_mode") in ("all", "fail", "off"):
         changes["notify_mode"] = payload["notify_mode"]
+    if "icon_url" in payload:
+        changes["icon_url"] = normalize_icon_url(payload.get("icon_url"))
     if any(k in payload for k in ("duration_mode", "dur_min_sec", "dur_max_sec",
                                   "quota_days", "quota_minutes")):
         changes.update(duration_columns(payload, dict(row)))
@@ -1162,18 +1257,22 @@ def delete_account(db, account_id: int) -> None:
 # ---------------------------------------------------------------- 队列
 def enqueue(db, account_id: int, kind: str = "manual",
             item_id: str = "", item_name: str = "",
-            media_source_id: str = "") -> int:
-    """入队；手动任务可带指定影片及版本，指定项随队列落库，异步执行时不会丢。"""
+            media_source_id: str = "", priority: int = 0) -> int:
+    """入队；手动任务可带指定影片及版本，指定项随队列落库，异步执行时不会丢。
+
+    priority 只影响 waiting 队列的起跑顺序，不改变同一账号的任务锁。
+    """
     row = db.execute("SELECT 1 FROM emby_jobs WHERE account_id=? AND status IN ('waiting','running')",
                      (account_id,)).fetchone()
     if row:
         raise ValueError("该账号已有保活任务在排队或执行")
     kind = kind if kind in ("manual", "auto", "probe") else "manual"
     cur = db.execute(
-        "INSERT INTO emby_jobs(account_id,kind,status,updated_at,"
+        "INSERT INTO emby_jobs(account_id,kind,status,priority,updated_at,"
         "target_item_id,target_item_name,target_media_source_id) "
-        "VALUES(?,?,'waiting',?,?,?,?)",
-        (account_id, kind, _now(), str(item_id or "").strip()[:120],
+        "VALUES(?,?,'waiting',?,?,?,?,?)",
+        (account_id, kind, max(0, min(9, _as_int(priority, 0))), _now(),
+         str(item_id or "").strip()[:120],
          str(item_name or "").strip()[:200], str(media_source_id or "").strip()[:120]))
     db.commit()
     return int(cur.lastrowid)
@@ -1183,13 +1282,57 @@ def queue_snapshot(db) -> List[dict]:
     rows = db.execute(
         "SELECT j.*, a.name AS account_name FROM emby_jobs j "
         "LEFT JOIN emby_accounts a ON a.id=j.account_id "
-        "WHERE j.status IN ('waiting','running') ORDER BY j.id").fetchall()
+        "WHERE j.status IN ('waiting','running') "
+        "ORDER BY CASE j.status WHEN 'running' THEN 0 ELSE 1 END, "
+        "j.priority DESC, j.id").fetchall()
     out = []
     for row in rows:
         item = dict(row)
         item["steps"] = _json_list(item.pop("steps_json", "[]"))
         out.append(item)
     return out
+
+
+def request_immediate(db, account_id: int, confirm: bool = False) -> dict:
+    """立即执行：有空位就入队，没有空位先返回待确认，确认后插到等待队列最前。
+
+    预检（confirm=False）在并发已满时不写任何状态；前端取消确认时数据库保持原样。
+    """
+    account = get_account(db, account_id)
+    if not account:
+        raise ValueError("账号不存在")
+    now = _now()
+    cfg = get_config(db)
+    limit = max(1, _as_int(cfg.get("concurrency"), 1))
+    existing = db.execute(
+        "SELECT * FROM emby_jobs WHERE account_id=? AND status IN ('waiting','running') "
+        "ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, id",
+        (account_id,)).fetchall()
+    running = int(db.execute(
+        "SELECT COUNT(*) AS c FROM emby_jobs WHERE status='running'").fetchone()["c"] or 0)
+    for row in existing:
+        if row["status"] == "running":
+            return {"state": "running", "job_id": int(row["id"]),
+                    "running": running, "concurrency": limit}
+    waiting = next((row for row in existing if row["status"] == "waiting"), None)
+    if waiting:
+        if waiting["kind"] == "probe":
+            return {"state": "busy", "job_id": int(waiting["id"]),
+                    "running": running, "concurrency": limit,
+                    "message": "该账号已有连通测试在排队，请先取消"}
+        db.execute("UPDATE emby_jobs SET priority=1, kind='manual', updated_at=? "
+                   "WHERE id=?", (now, waiting["id"]))
+        db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (now, account_id))
+        db.commit()
+        return {"state": "queued", "job_id": int(waiting["id"]), "promoted": True,
+                "running": running, "concurrency": limit}
+    if running >= limit and not confirm:
+        return {"state": "needs_confirm", "running": running, "concurrency": limit}
+    job_id = enqueue(db, account_id, "manual", priority=1)
+    db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=?", (now, account_id))
+    db.commit()
+    return {"state": "queued", "job_id": job_id, "promoted": False,
+            "running": running, "concurrency": limit}
 
 
 def cancel_job(db, job_id: int) -> bool:
@@ -1267,6 +1410,9 @@ async def tick(db, key: str, notify=None) -> None:
     """到期入队 + 僵尸清理；真正的启动在 advance()"""
     await cleanup_zombies(db)
     cfg = get_config(db)
+    # 兼容旧数据/外部改库：先纠正所有窗口外的未来排期，再处理到期任务。
+    if reschedule_outside_window(db, cfg):
+        db.commit()
     if not in_watch_window(cfg):
         # 范围外不启动自动任务；把到期的排期推到下一个窗口开始，避免每 20 秒空转。
         start = next_window_start(cfg)
@@ -1302,12 +1448,13 @@ async def advance(db, key: str, notify=None) -> None:
             busy = {r["account_id"] for r in running}
             if not in_watch_window(cfg):
                 # 总时间范围外只允许用户手动点「立即观看 / 只测连通」，自动任务继续排队。
-                row = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' "
-                                 "AND kind!='auto' ORDER BY id").fetchall()
+                selected = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' "
+                                      "AND kind!='auto' ORDER BY priority DESC, id").fetchall()
             else:
-                row = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' ORDER BY id").fetchall()
+                selected = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' "
+                                      "ORDER BY priority DESC, id").fetchall()
             picked = None
-            for item in row:
+            for item in selected:
                 if item["account_id"] not in busy:
                     picked = item
                     break
@@ -1386,6 +1533,11 @@ async def _run_job(db, key: str, job_id: int, notify=None) -> None:
         # 完成后清空实时快照：历史在 emby_runs，保活中心不该一直挂着上一次任务的步骤
         _set_live(key, running=False, current="", progress=0, steps=[], item="",
                   bytes=0, job_id=0, started_at=0, mode="")
+        # 当前任务一结束就尝试推进队列，避免等待中的「立即执行」再等下一轮 20 秒调度。
+        try:
+            await advance(db, key, notify)
+        except Exception:
+            log.warning("观看保号任务结束后推进队列失败", exc_info=True)
 
 
 def _finish_finished_series(db, account: dict, series_id: str, series_name: str,
@@ -1433,26 +1585,27 @@ def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict,
                (account["id"], 1 if ok else 0, msg, str(result.get("item") or "")[:120],
                 _as_int(result.get("play_sec")), _as_int(result.get("bytes")),
                 json.dumps(steps, ensure_ascii=False), now))
-    if ok:
-        next_at = now + int(next_run_offset_ms(account["interval_days"]) / 1000)
-        db.execute("UPDATE emby_accounts SET last_run_at=?, last_result='success', last_detail=?, "
-                   "next_run_at=?, retry_at=0, fail_count=0, circuit_until=0 WHERE id=?",
-                   (now, msg, next_at, account["id"]))
-    else:
-        fail_count = _as_int(account.get("fail_count")) + 1
-        retry_at = now + int(max(0.5, _as_float(cfg.get("retry_hours"), 4)) * 3600)
-        circuit_until = 0
-        detail = msg
-        if fail_count >= 4:
-            circuit_until = now + 12 * 3600
-            retry_at = 0
-            detail = "连续失败 %d 次，已熔断至 %s" % (
-                fail_count, time.strftime("%m-%d %H:%M", time.localtime(circuit_until)))
-        db.execute("UPDATE emby_accounts SET last_run_at=?, last_result=?, last_detail=?, "
-                   "retry_at=?, fail_count=?, circuit_until=?, next_run_at=? WHERE id=?",
-                   (now, "circuit_open" if circuit_until else "fail", detail[:300],
-                    retry_at, fail_count, circuit_until, circuit_until or account.get("next_run_at") or 0,
-                    account["id"]))
+    if not probe:
+        if ok:
+            next_at = now + int(next_run_offset_ms(account["interval_days"]) / 1000)
+            db.execute("UPDATE emby_accounts SET last_run_at=?, last_result='success', last_detail=?, "
+                       "next_run_at=?, retry_at=0, fail_count=0, circuit_until=0 WHERE id=?",
+                       (now, msg, next_at, account["id"]))
+        else:
+            fail_count = _as_int(account.get("fail_count")) + 1
+            retry_at = now + int(max(0.5, _as_float(cfg.get("retry_hours"), 4)) * 3600)
+            circuit_until = 0
+            detail = msg
+            if fail_count >= 4:
+                circuit_until = now + 12 * 3600
+                retry_at = 0
+                detail = "连续失败 %d 次，已熔断至 %s" % (
+                    fail_count, time.strftime("%m-%d %H:%M", time.localtime(circuit_until)))
+            db.execute("UPDATE emby_accounts SET last_run_at=?, last_result=?, last_detail=?, "
+                       "retry_at=?, fail_count=?, circuit_until=?, next_run_at=? WHERE id=?",
+                       (now, "circuit_open" if circuit_until else "fail", detail[:300],
+                        retry_at, fail_count, circuit_until,
+                        circuit_until or account.get("next_run_at") or 0, account["id"]))
     db.execute("DELETE FROM emby_jobs WHERE id=?", (job_id,))
     if "watch_next_episode_label" in result:
         db.execute("UPDATE emby_accounts SET watch_next_episode_label=? WHERE id=?",
@@ -1468,7 +1621,7 @@ def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict,
             str(result.get("series_finished_name") or ""), notify)
     mode = account.get("notify_mode") or cfg.get("notify_mode")
     should_notify = mode == "all" or (mode == "fail" and not ok)
-    if notify and should_notify and mode != "off" and not series_notified:
+    if notify and should_notify and mode != "off" and not series_notified and not probe:
         try:
             notify("success" if ok else "fail", "观看保号 · %s" % account["name"], msg)
         except Exception:
