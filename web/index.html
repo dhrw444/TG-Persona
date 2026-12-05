@@ -102,7 +102,7 @@ header{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:10px
 .logo .dot.on{background:var(--acc);box-shadow:0 0 0 3px var(--acc-soft);animation:pulse 2s infinite}
 .logo small{color:var(--dim);font-weight:400;font-size:11px;letter-spacing:1.4px}
 .spacer{flex:1}
-@media(max-width:560px){header{gap:6px;padding:10px}.logo{font-size:12px;gap:5px}.brand-mark{width:22px;height:22px}.logo small{display:none}#accountTop{max-width:112px!important;min-width:0;padding:7px}#btnPanelOut{padding:8px;font-size:11px}#btnTheme{flex-shrink:0}}
+@media(max-width:560px){header{gap:6px;padding:10px}.logo{font-size:12px;gap:5px}.brand-mark{width:22px;height:22px}.logo small{display:none}#accountTop{max-width:112px!important;min-width:0;padding:7px}#btnFeatureSearch{padding:8px;font-size:11px}#btnTheme{flex-shrink:0}}
 @media(max-width:380px){.logo .dot{display:none}}
 
 /* ---------- 按钮 ---------- */
@@ -955,7 +955,7 @@ header{min-height:62px;padding:10px max(16px,calc((100vw - 1120px)/2));backgroun
 .logo .dot.on{background:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
 #accountTop{background-color:var(--panel);border-color:var(--hair2);font-weight:600}
 /* 顶部三段统一为像素开关的玻璃胶囊风格 */
-#accountTop,#btnPanelOut{
+#accountTop,#btnFeatureSearch{
   height:34px;border-radius:999px;border:1px solid var(--hair2);
   background-color:var(--tg-track);
   background-image:linear-gradient(180deg,rgba(255,255,255,.12),rgba(0,0,0,.05));
@@ -964,9 +964,9 @@ header{min-height:62px;padding:10px max(16px,calc((100vw - 1120px)/2));backgroun
 #accountTop{
   appearance:none;-webkit-appearance:none;-moz-appearance:none;background-image:linear-gradient(180deg,rgba(255,255,255,.12),rgba(0,0,0,.05));
   padding:0 13px}
-#btnPanelOut{padding:0 14px 0 24px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;flex:none;position:relative}
-#btnPanelOut::before{content:"";position:absolute;left:10px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
-#accountTop:hover,#btnPanelOut:hover{border-color:var(--acc);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 3px var(--acc-soft)}
+#btnFeatureSearch{padding:0 14px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;position:relative}
+#btnFeatureSearch svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#accountTop:hover,#btnFeatureSearch:hover{border-color:var(--acc);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 3px var(--acc-soft)}
 .icon,.pill{background:transparent;border-color:var(--hair2);border-radius:10px}.icon:hover,.pill:hover{background:var(--acc-soft);border-color:var(--acc-border);color:var(--acc)}
 main{width:min(100%,680px);max-width:none;padding:20px 16px calc(92px + env(safe-area-inset-bottom));margin-inline:auto}
 .tabbar{padding-bottom:env(safe-area-inset-bottom);background:var(--tabbar-bg);border-color:var(--hair);backdrop-filter:saturate(130%) blur(18px)}
@@ -1075,7 +1075,7 @@ label.custom-check input{width:20px;height:20px;flex:none}
 .custom-template-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}
 #stepCards:empty{display:none}#stepCards>.empty{margin-top:8px}
 @media(max-width:560px){
-  header{gap:5px;padding:9px 8px}.logo{font-size:12px;gap:6px;white-space:nowrap}.logo .dot{width:7px;height:7px}#accountTop,#btnPanelOut{height:33px}#accountTop{max-width:110px!important;padding:0 9px;font-size:11px}#btnPanelOut{padding:0 12px 0 22px}.icon{width:36px;height:36px}.pill{padding:7px 8px;border-radius:8px}#btnPanelOut::before{font-size:11px}
+  header{gap:5px;padding:9px 8px}.logo{font-size:12px;gap:6px;white-space:nowrap}.logo .dot{width:7px;height:7px}#accountTop,#btnFeatureSearch{height:33px}#accountTop{max-width:110px!important;padding:0 9px;font-size:11px}#btnFeatureSearch{padding:0 12px}.icon{width:36px;height:36px}.pill{padding:7px 8px;border-radius:8px}
   main{padding-inline:10px}.card{padding:13px;border-radius:15px}.ctl-div{margin-inline:-13px}.flex{gap:8px}.flex>div{min-width:min(125px,100%)}
   .form-actions,.actrow{gap:7px}.form-actions button,.actrow button{padding-inline:6px}.auto-actions button{font-size:11px}.status-pill{padding:5px 7px}.id-card{gap:10px}.avatar.lg{width:48px;height:48px}.id-name{font-size:16px}
   .toast{top:66px}.autof-card{padding:14px}.autof-head{top:-14px;margin:-14px -14px 12px;padding:12px 14px 10px}
@@ -1086,7 +1086,7 @@ label.custom-check input{width:20px;height:20px;flex:none}
   .water-ai-model-row button{flex:1 1 100%}.water-ai-actions button{flex-basis:calc(50% - 4px)}
   .log-toolbar{top:62px;grid-template-columns:repeat(3,minmax(0,1fr))}.log-toolbar .search{grid-column:1/-1}.log-toolbar button{width:100%;padding-inline:4px;font-size:12px}
   /* 紧凑但不牺牲可点性：整体收 10%-15% */
-  header{gap:4px;padding:7px 8px}.icon{width:34px;height:34px}.pill{padding:5px 7px;border-radius:7px;font-size:10.5px}#accountTop,#btnPanelOut{height:31px}#accountTop{max-width:104px!important;padding:0 8px;font-size:10.5px}#btnPanelOut{padding:0 10px 0 21px}#btnPanelOut::before{font-size:10.5px}
+  header{gap:4px;padding:7px 8px}.icon{width:34px;height:34px}.pill{padding:5px 7px;border-radius:7px;font-size:10.5px}#accountTop,#btnFeatureSearch{height:31px}#accountTop{max-width:104px!important;padding:0 8px;font-size:10.5px}#btnFeatureSearch{padding:0 10px}
   main{padding-top:14px;padding-bottom:92px}
   .card{padding:10px;border-radius:13px;margin-bottom:8px}.auto-card{padding:0;margin-bottom:7px}.ctl-div{margin-inline:-10px}
   .fold .fold-h{min-height:26px}.fold>.fold-b{margin-top:11px;padding-top:11px}.sub-fold{padding:10px;margin-bottom:8px;border-radius:10px}
@@ -1102,8 +1102,7 @@ label.custom-check input{width:20px;height:20px;flex:none}
 @media(max-width:390px){
   header{gap:5px;padding-inline:8px}
   #accountTop{max-width:90px!important;padding:0 8px;font-size:10.5px}
-  #btnPanelOut{padding-inline:20px 9px}
-  #btnPanelOut::before{font-size:10.5px}
+  #btnFeatureSearch{padding-inline:9px}
 }
 @media(max-width:430px){
   .custom-add-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.custom-template-row{grid-template-columns:minmax(0,1fr)}
@@ -1111,7 +1110,7 @@ label.custom-check input{width:20px;height:20px;flex:none}
   .auto-cats{gap:3px}.auto-cats button{padding:5px 7px;font-size:11.5px}
 }
 @media(max-width:340px){
-  header{padding-inline:6px}.logo{font-size:11px;letter-spacing:.03em}.logo .dot{display:none}#accountTop{max-width:78px!important}.icon{width:34px;height:34px}#accountTop,#btnPanelOut{height:28px}#btnPanelOut{padding-inline:19px 8px}
+  header{padding-inline:6px}.logo{font-size:11px;letter-spacing:.03em}.logo .dot{display:none}#accountTop{max-width:78px!important}.icon{width:34px;height:34px}#accountTop,#btnFeatureSearch{height:28px}#btnFeatureSearch{padding-inline:8px}
   main{padding-inline:8px}.card{padding:11px}.ctl-div{margin-inline:-11px}.page-head h1,section>h2{font-size:20px}.quick-row{gap:6px}.qbtn{font-size:11px}.status-pill{font-size:10px}.stat-v{font-size:22px}.tabbar .tb{font-size:9.5px}.tb-ic svg{width:19px;height:19px}
   .auto-top{padding-inline:7px}.auto-top .tag{display:none}.auto-top button{padding-inline:5px}.task-icon{width:26px;height:26px}
   .auto-cats{gap:3px}.auto-cats button{padding:5px 7px}
@@ -1634,6 +1633,7 @@ html[data-palette="capsule"][data-theme="dark"]{--brand-tile:#ffbd66;--brand-ink
 .mset-detail-body>.card>.fold-b,.mset-detail-body>.fold>.fold-b{padding-bottom:4px}
 @media(max-width:759px){
   #tab-settings>h2,#tab-settings>.sub,#tab-settings>.card{display:none}
+  #tab-settings>#panelExitCard{display:flex}
   #mSettingsHub{display:block}
   #tab-settings.m-set-detail #mSettingsHub{display:none}
   #tab-settings.m-set-detail #mSettingsDetail{display:block}
@@ -1816,6 +1816,70 @@ html.ops-lock,html.ops-lock body{overflow:hidden!important;overscroll-behavior:n
   .ops-tools .ops-tool-grid{grid-template-columns:1fr}
   .ops-mode-note{display:none}
 }
+/* ---------- 全局功能搜索 ---------- */
+#btnFeatureSearch .fs-launch-label{font-size:12px;line-height:1}
+#btnFeatureSearch:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+@media(max-width:380px){#btnFeatureSearch .fs-launch-label{display:none}#btnFeatureSearch{padding-inline:9px}}
+html.fs-open,html.fs-open body{overflow:hidden}
+.fs-layer{position:fixed;inset:0;z-index:12400;display:flex;flex-direction:column;min-height:100dvh;background:var(--bg);color:var(--txt);opacity:0;visibility:hidden;transform:translateY(10px);transition:opacity .18s ease,transform .22s cubic-bezier(.2,.8,.2,1),visibility .18s}
+.fs-layer.on{opacity:1;visibility:visible;transform:none}
+.fs-top{flex:none;background:var(--panel);border-bottom:1px solid var(--hair);padding-top:max(0px,env(safe-area-inset-top))}
+.fs-bar{width:100%;max-width:760px;margin:0 auto;padding:10px 14px;display:flex;align-items:center;gap:10px}
+.fs-field{flex:1;min-width:0;height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;border:1px solid var(--hair2);border-radius:12px;background:var(--panel2);transition:border-color .16s,box-shadow .16s}
+.fs-field:focus-within{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+.fs-field>svg{width:18px;height:18px;flex:none;fill:none;stroke:var(--dim);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#featureSearchInput{flex:1;min-width:0;width:100%;height:42px;margin:0;padding:0;border:0;outline:0;appearance:none;-webkit-appearance:none;background:transparent;color:var(--txt);font-family:inherit;font-size:16px;line-height:1.2}
+#featureSearchInput:focus,#featureSearchInput:focus-visible{box-shadow:none!important;border-color:transparent!important;outline:0}
+#featureSearchInput::placeholder{color:var(--dim)}
+#featureSearchInput::-webkit-search-cancel-button{display:none}
+.fs-cancel{flex:none;min-width:44px;min-height:44px;padding:0 2px;border:0;background:transparent;color:var(--acc);font-size:14px;font-weight:650;cursor:pointer;border-radius:9px;-webkit-tap-highlight-color:transparent}
+.fs-cancel:hover{background:transparent;color:var(--acc);opacity:.78}
+.fs-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.fs-scroll{width:100%;max-width:760px;margin:0 auto;padding:16px 14px calc(28px + env(safe-area-inset-bottom))}
+.fs-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 8px;color:var(--sub);font-size:11.5px;font-weight:650;letter-spacing:.06em}
+.fs-count{font-weight:500;color:var(--dim);letter-spacing:0}
+.fs-list{display:flex;flex-direction:column;gap:3px}
+.fs-item{display:flex;align-items:center;gap:11px;width:100%;min-height:54px;padding:9px 10px;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--txt);text-align:left;cursor:pointer;transition:background .12s,border-color .12s,transform .12s;-webkit-tap-highlight-color:transparent}
+.fs-item:hover,.fs-item.sel{background:var(--panel2);border-color:var(--hair2)}
+.fs-item.sel{border-color:var(--acc-border);box-shadow:inset 0 0 0 1px var(--acc-border-soft)}
+.fs-item:active{transform:scale(.992)}
+.fs-ico{width:34px;height:34px;flex:none;border-radius:10px;display:flex;align-items:center;justify-content:center;background:var(--acc-soft);color:var(--acc)}
+.fs-ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.fs-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.fs-copy b{font-size:14px;line-height:1.35;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fs-copy small{font-size:11.5px;line-height:1.35;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fs-lock{flex:none;display:inline-flex;align-items:center;padding:2px 6px;border-radius:999px;background:var(--warn-soft,rgba(245,158,11,.12));color:var(--warn,#f59e0b);font-size:10px;font-weight:600}
+.fs-arrow{width:16px;height:16px;flex:none;fill:none;stroke:var(--dim);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.fs-empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:58px 16px;text-align:center;color:var(--sub)}
+.fs-empty .fs-empty-ico{width:56px;height:56px;border-radius:18px;display:flex;align-items:center;justify-content:center;background:var(--panel2);border:1px solid var(--hair);color:var(--dim)}
+.fs-empty .fs-empty-ico svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.fs-empty b{font-size:14px;color:var(--txt)}
+.fs-empty span{font-size:12px;line-height:1.6;max-width:280px}
+.fs-kbd{display:inline-flex;align-items:center;gap:4px;margin-top:6px;color:var(--dim);font-size:10.5px}
+.fs-kbd kbd{font:inherit;padding:1px 5px;border:1px solid var(--hair2);border-bottom-width:2px;border-radius:5px;background:var(--panel2)}
+.fs-hit{scroll-margin-top:86px;border-radius:12px!important;animation:fsHit 1.5s ease both}
+@keyframes fsHit{0%{box-shadow:0 0 0 0 var(--acc-soft)}12%{box-shadow:0 0 0 4px var(--acc-soft),0 0 0 2px var(--acc)}70%{box-shadow:0 0 0 4px var(--acc-soft),0 0 0 2px var(--acc)}100%{box-shadow:0 0 0 0 transparent}}
+html[data-component="focus"] .fs-field,html[data-component="focus"] .fs-item,html[data-component="focus"] .fs-item.sel{border-radius:999px}
+html[data-component="focus"] .fs-field{box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 0 0 1.5px rgba(12,15,20,.55),inset 0 0 0 1px rgba(255,255,255,.35)}
+html[data-component="sketch"] .fs-top{background:repeating-linear-gradient(103deg,rgba(34,29,22,.035) 0 1px,transparent 1px 4px),var(--panel)}
+html[data-component="sketch"] .fs-field{--sk-ink:#221d16;border:2px solid var(--sk-ink);border-radius:9px 7px 11px 6px;background:repeating-linear-gradient(103deg,rgba(34,29,22,.045) 0 1px,transparent 1px 4px),radial-gradient(130% 130% at 28% 8%,#fdf8ea 0%,#f1e7d0 100%);box-shadow:2px 3px 0 1px rgba(26,26,26,.16)}
+html[data-theme="dark"][data-component="sketch"] .fs-field{--sk-ink:#e9dfc7;background:repeating-linear-gradient(103deg,rgba(255,255,255,.05) 0 1px,transparent 1px 4px),radial-gradient(130% 130% at 28% 8%,#333842 0%,#21252d 100%);box-shadow:2px 3px 0 1px rgba(0,0,0,.45)}
+html[data-component="sketch"] .fs-item{border-radius:8px 6px 10px 5px}
+html[data-component="sketch"] .fs-item.sel{border-color:var(--sk-ink,#221d16)}
+@media(max-width:560px){
+  .fs-bar{padding:8px 10px;gap:7px}
+  .fs-field{height:42px;padding:0 11px}
+  #featureSearchInput{height:40px;font-size:16px}
+  .fs-scroll{padding:13px 10px calc(24px + env(safe-area-inset-bottom))}
+  .fs-item{min-height:56px}
+}
+/* 退出面板：从顶栏移到设置页最底部 */
+#panelExitCard{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:16px;border-color:var(--hair2)}
+#panelExitCard .panel-exit-copy{min-width:0}
+#panelExitCard .panel-exit-copy b{display:block;font-size:14px;margin-bottom:3px}
+#panelExitCard .panel-exit-copy .hint{margin:0}
+#panelExitCard #btnPanelOut{flex:none;min-height:40px;padding:0 18px;font-size:12.5px}
+@media(max-width:560px){#panelExitCard{align-items:stretch;flex-direction:column;gap:11px}#panelExitCard #btnPanelOut{width:100%;min-height:44px}}
 </style>
 <style>
 /* ---------- 主题组件：主题 / 组件 ---------- */
@@ -1882,8 +1946,7 @@ html[data-component="focus"] #btnTheme::after{content:"";position:absolute;left:
 html[data-component="focus"] #btnTheme>canvas{display:none}
 html[data-component="focus"] #fsMountTop{display:block}
 html[data-component="focus"] #accountTop{height:var(--focus-cap);display:inline-flex;align-items:center;border-radius:999px;border:0;background:var(--panel);box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 0 0 1.5px rgba(12,15,20,.62),inset 0 0 0 1px rgba(255,255,255,.45);padding:0 14px;font-size:12px}
-html[data-component="focus"] #btnPanelOut{white-space:nowrap;position:relative;height:var(--focus-cap);display:inline-flex;align-items:center;border-radius:999px;border:0;background:var(--panel);box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 0 0 1.5px rgba(12,15,20,.62),inset 0 0 0 1px rgba(255,255,255,.45);padding:0 16px 0 24px;font-size:12px}
-html[data-component="focus"] #btnPanelOut::before{content:"";position:absolute;left:9px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+html[data-component="focus"] #btnFeatureSearch{white-space:nowrap;position:relative;height:var(--focus-cap);display:inline-flex;align-items:center;gap:6px;border-radius:999px;border:0;background:var(--panel);box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 0 0 1.5px rgba(12,15,20,.62),inset 0 0 0 1px rgba(255,255,255,.45);padding:0 14px;font-size:12px}
 
 /* ---------- 组件：纸油（油画笔触 + 纸张不规则描边，源自 uiverse cuddly-warthog-66 的 sketchy 滤镜做法） ---------- */
 .sk-defs{position:absolute;width:0;height:0;overflow:hidden}
@@ -1956,26 +2019,24 @@ html[data-component="sketch"] #skMountTop{display:flex}
 /* 纸片按钮：与纸油开关同一套"墨线 + 手绘抖动" */
 html[data-component="sketch"] .hdr-set{--sk-chip:36px}
 html[data-component="sketch"] #accountTop,
-html[data-component="sketch"] #btnPanelOut{--sk-ink:#221d16;height:var(--sk-chip);display:inline-flex;align-items:center;
+html[data-component="sketch"] #btnFeatureSearch{--sk-ink:#221d16;height:var(--sk-chip);display:inline-flex;align-items:center;gap:6px;
   border:2px solid var(--sk-ink);border-radius:9px 7px 11px 6px;
   background:repeating-linear-gradient(103deg,rgba(34,29,22,.05) 0 1px,transparent 1px 4px),
     radial-gradient(130% 130% at 28% 8%,#fdf8ea 0%,#f1e7d0 100%);
   color:var(--sk-ink);font-weight:650;font-size:12px;padding:0 11px;
   box-shadow:3px 4px 0 1px rgba(26,26,26,.22);transform:rotate(-.7deg);filter:url(#sketchy-sm)}
 html[data-component="sketch"] #accountTop:focus-visible,
-html[data-component="sketch"] #btnPanelOut:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+html[data-component="sketch"] #btnFeatureSearch:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 html[data-component="sketch"] #accountTop option{background:#f7f0dd;color:#221d16}
 html[data-theme="dark"][data-component="sketch"] #accountTop,
-html[data-theme="dark"][data-component="sketch"] #btnPanelOut{--sk-ink:#e9dfc7;
+html[data-theme="dark"][data-component="sketch"] #btnFeatureSearch{--sk-ink:#e9dfc7;
   background:repeating-linear-gradient(103deg,rgba(255,255,255,.05) 0 1px,transparent 1px 4px),
     radial-gradient(130% 130% at 28% 8%,#333842 0%,#21252d 100%);
   color:#f2ead8;box-shadow:3px 4px 0 1px rgba(0,0,0,.5)}
 html[data-theme="dark"][data-component="sketch"] #accountTop option{background:#21252d;color:#f2ead8}
-html[data-theme="dark"][data-component="sketch"] #btnPanelOut::before{background:#e8853f;box-shadow:0 0 0 2px rgba(232,133,63,.25)}
 html[data-theme="dark"] .sk-switch .sk-box{border-color:#e9dfc7;box-shadow:3px 4px 0 1px rgba(0,0,0,.5)}
 
-html[data-component="sketch"] #btnPanelOut{padding:0 12px 0 24px;white-space:nowrap;flex:none}
-html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;left:8px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:#c8622f;box-shadow:0 0 0 2px rgba(200,98,47,.25)}
+html[data-component="sketch"] #btnFeatureSearch{padding:0 11px;white-space:nowrap;flex:none}
 .comp-sketch-wrap{width:142px;height:72px;display:flex;align-items:center;justify-content:center;overflow:visible}
 .comp-sketch-wrap .sk-switch{font-size:23px;display:block}
 .sk-switch .sk-box,.sk-switch .sk-moon,.sk-switch .sk-sunmoon{display:block}
@@ -1992,7 +2053,7 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
   html[data-component="focus"] #btnTheme{width:76px;height:54px}
   html[data-component="focus"] .hdr-set{--focus-cap:41px}
   html[data-component="focus"] #accountTop{max-width:112px!important;padding:7px 8px}
-  html[data-component="focus"] #btnPanelOut{padding:7px 10px 7px 20px}
+  html[data-component="focus"] #btnFeatureSearch{padding:7px 10px}
   .comp-stage{width:128px;height:78px}
   .comp-stage canvas.comp-pixel{width:100%;height:100%}
   .comp-pixel-wrap{width:108px;height:60px}
@@ -2006,7 +2067,7 @@ html[data-component="sketch"] #btnPanelOut::before{content:"";position:absolute;
   html[data-component="sketch"] .hdr-set{--sk-chip:29px}
   html[data-component="sketch"] #accountTop{padding:6px 7px;font-size:10.5px}
   html[data-component="focus"] #accountTop{max-width:104px!important;padding:7px 7px;font-size:10.5px}
-  html[data-component="focus"] #btnPanelOut{padding:7px 9px 7px 18px;font-size:10.5px}
+  html[data-component="focus"] #btnFeatureSearch{padding:7px 9px;font-size:10.5px}
 }
 
 /* ---------- 移植批次二：uiverse 组件（滑动分段 / 圆形勾选 / 胶囊提示 / 细进度 / 3D 统计卡） ---------- */
@@ -2942,7 +3003,7 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
     <span class="sk-mount" id="skMountTop" aria-hidden="true"><label class="sk-switch"><input type="checkbox" id="skChk" aria-label="切换深色 / 浅色模式"><div class="sk-box"><div class="sk-clouds"></div><div class="sk-circle"><div class="sk-sunmoon"><div class="sk-moon"><div class="sk-spot"></div><div class="sk-spot"></div><div class="sk-spot"></div></div></div></div><div class="sk-stars"><i></i><i></i><i></i><i></i><i></i></div><div class="sk-aurora"></div><div class="sk-comets"><i></i><i></i></div></div></label></span>
   </div>
   <select id="accountTop" aria-label="当前 Telegram 账号" onchange="switchAccount(this.value)" style="width:auto;max-width:160px"><option value="default">默认账号</option></select>
-  <button class="pill" id="btnPanelOut" onclick="btnPanelOut()">退出面板</button>
+  <button class="pill" id="btnFeatureSearch" type="button" onclick="openFeatureSearch()" aria-label="搜索全部功能" title="搜索全部功能（Ctrl / ⌘ + K）"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg><span class="fs-launch-label">搜索</span></button>
   </div>
 </header>
 
@@ -4114,20 +4175,23 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             </div>
             <label for="eApiKey">API Key（可选，优先于账号密码）</label><input type="text" id="eApiKey" maxlength="400" autocomplete="off" placeholder="留空则用上面的账号密码登录">
             <label for="eTpl">身份模板</label><select id="eTpl" onchange="applyEmbyTemplate(this.value)"><option value="">自定义 / 使用全局默认</option></select>
+            <div class="hint" id="eTplBehavior">模板会锁定 Client / Version / User-Agent；Device 可在下方单独选择。</div>
             <div class="flex">
               <div style="flex:1"><label for="eClient">Client</label><input type="text" id="eClient" maxlength="40"></div>
               <div style="flex:1"><label for="eVersion">Version</label><input type="text" id="eVersion" maxlength="40"></div>
             </div>
+            <label for="eDevicePick">设备预设</label><select id="eDevicePick" onchange="applyEmbyDevice(this.value)"><option value="">自定义 / 当前设备</option></select>
             <div class="flex">
-              <div style="flex:1"><label for="eDevice">Device</label><input type="text" id="eDevice" maxlength="60"></div>
+              <div style="flex:1"><label for="eDevice">Device 代号</label><input type="text" id="eDevice" maxlength="60"></div>
               <div style="flex:1"><label for="eDeviceId">DeviceId</label><input type="text" id="eDeviceId" maxlength="64"></div>
             </div>
+            <div class="hint" id="eDeviceHint">选设备预设会按当前模板自动写入代号；也可以手改，保存时前后端都会校验平台和形式。</div>
             <label for="eUa">User-Agent</label><input type="text" id="eUa" maxlength="300">
             <div class="flex ui-actions" style="gap:8px;margin-top:8px;flex-wrap:wrap">
               <button class="ghost" type="button" onclick="randomEmbyDeviceId()">随机生成 DeviceId</button>
               <button class="ghost" type="button" onclick="applyEmbyTemplate('senplayer')">套用 SenPlayer</button>
             </div>
-            <div class="hint">保存时校验身份自洽：UA 必须以 Client 开头且包含 Version，Client 不能是 Web 身份。</div>
+            <div class="hint">保存时校验身份自洽：UA 必须以 Client 开头且包含 Version，Client 不能是 Web 身份；Device 还要匹配当前模板的平台和代号形式。</div>
             <label for="eWatchMode">下一次观看</label>
             <select id="eWatchMode" onchange="eWatchModeSync()">
               <option value="latest">最新入库（原逻辑）</option>
@@ -4147,6 +4211,10 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <div style="flex:1"><label for="eCap">拉流上限（MB）</label><input type="number" id="eCap" min="20" max="1024" value="400"></div>
             </div>
             <div class="hint">拉流上限是这个任务自己的，20~1024MB；周期任务换片时每部各自计算，不会叠加成一次。</div>
+            <label>开 App 时间段</label>
+            <div id="eCapWindows"></div>
+            <div><button class="ghost" type="button" onclick="addEmbyCapWindow()">＋ 添加时间段</button></div>
+            <div class="hint">每个时间段内给这个任务随机发一次 Capabilities，不触发播放；时间段可删改、可无限新增。开启全局后，这里的时间段失效但保留。</div>
             <label for="eDurMode">观看时长</label>
             <select id="eDurMode" onchange="eDurModeSync()">
               <option value="bytes">按拉流上限换算（拉多少 MB 就看多久）</option>
@@ -4265,6 +4333,12 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div><label for="kaWindowEnd">结束</label><input type="text" id="kaWindowEnd" value="06:00" readonly onclick="openTimePicker('kaWindowEnd')"></div>
         </div>
         <div class="hint">开启后只在这个时间段内自动保号，适合和人工观看错开，避免同一账号同时播放被服务端判定多端。支持跨午夜，例如 01:00–06:00；手动「立即观看 / 只测连通」不受限制。</div>
+        <div class="ka-window-row" style="margin-top:8px">
+          <div><label class="check"><input type="checkbox" id="kaCapGlobalOn"> 全局覆盖所有任务</label></div>
+        </div>
+        <div id="kaCapWindows"></div>
+        <div><button class="ghost" type="button" onclick="addKaCapWindow()">＋ 添加全局时间段</button></div>
+        <div class="hint">开启全局后，所有任务都按这里的时间段发 Capabilities，任务自己的时间段失效但保留。全局关闭后恢复各任务自己的设置；时间段重叠时每个时间段各发一次。</div>
         <div class="hint">拉流上限和观看时长都在每个任务自己身上设置，这里只管同时跑几个、失败多久重试。</div>
         <div class="flex" style="gap:8px;margin-top:10px;flex-wrap:wrap">
           <button class="btn" type="button" onclick="saveKaSettings()">保存设置</button>
@@ -4701,20 +4775,20 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
           <div class="hint" id="themeColorStatus" role="status" aria-live="polite">当前：苍绿</div>
           </div>
           <div class="ap-pane hidden" data-ap-pane="component">
-            <div class="hint">组件决定右上角三件套的皮肤：日夜切换、账号、退出成套更换。日夜切换是主件，另外两个按它的风格收边。</div>
+            <div class="hint">组件决定右上角三件套的皮肤：日夜切换、账号、搜索成套更换。日夜切换是主件，另外两个按它的风格收边。</div>
             <div class="comp-grid" role="radiogroup" aria-label="右上角组件">
               <button type="button" class="comp-card" data-component-card="pixel" role="radio" aria-checked="false" onclick="setComponent('pixel')">
                 <span class="comp-stage"><span class="comp-pixel-wrap"><canvas class="comp-pixel" width="252" height="140" data-pixel-mirror aria-hidden="true"></canvas></span></span>
-                <span class="comp-card-copy"><b>像素</b><small>经典胶囊按钮，日夜开关是像素日月装盘。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>退出</span></span></span>
+                <span class="comp-card-copy"><b>像素</b><small>经典胶囊按钮，日夜开关是像素日月装盘。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>搜索</span></span></span>
               </button>
               <button type="button" class="comp-card" data-component-card="focus" role="radio" aria-checked="false" onclick="setComponent('focus')">
                 <span class="comp-stage"><span class="comp-focus-wrap"><span class="fs-mount" data-fs-preview aria-hidden="true"></span></span></span>
-                <span class="comp-card-copy"><b>专注</b><small>玻璃胶囊 + 滑动镜头，开关里是亮着灯的像素房间，镜头可拖动。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>退出</span></span></span>
+                <span class="comp-card-copy"><b>专注</b><small>玻璃胶囊 + 滑动镜头，开关里是亮着灯的像素房间，镜头可拖动。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>搜索</span></span></span>
               </button>
             </div>
             <button type="button" class="comp-card" data-component-card="sketch" role="radio" aria-checked="false" onclick="setComponent('sketch')">
                 <span class="comp-stage"><span class="comp-sketch-wrap"><span class="sk-switch" data-sk-preview aria-hidden="true"><input type="checkbox" tabindex="-1" disabled><span class="sk-box"><span class="sk-clouds"></span><span class="sk-circle"><span class="sk-sunmoon"><span class="sk-moon"><span class="sk-spot"></span><span class="sk-spot"></span><span class="sk-spot"></span></span></span></span><span class="sk-stars"><i></i><i></i><i></i><i></i><i></i></span><span class="sk-aurora"></span><span class="sk-comets"><i></i><i></i></span></span></span></span></span>
-                <span class="comp-card-copy"><b>手绘</b><small>油画笔触 + 纸张抖动描边，开关是手绘的日月、云层与夜空。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>退出</span></span></span>
+                <span class="comp-card-copy"><b>手绘</b><small>油画笔触 + 纸张抖动描边，开关是手绘的日月、云层与夜空。</small><span class="comp-tags"><span><i></i>日夜</span><span><i></i>账号</span><span><i></i>搜索</span></span></span>
               </button>
               <div class="hint" id="componentStatus" role="status" aria-live="polite">当前：像素</div>
               <div class="dock-wrap">
@@ -5573,6 +5647,13 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
         </div>
       </div>
       </div>
+    </div>
+    <div class="card" id="panelExitCard">
+      <div class="panel-exit-copy">
+        <b>退出面板</b>
+        <div class="hint">退出后需要重新输入面板密码；已登录账号、任务和配置不会受影响。</div>
+      </div>
+      <button id="btnPanelOut" onclick="btnPanelOut()" class="danger" type="button">退出面板</button>
     </div>
   </section>
 
@@ -9602,6 +9683,41 @@ async function installCfEnv(target){
 // ---------- 观看保号 ----------
 var embyAccounts=[],embyTemplates=[],embyTemplatesPromise=null,embyEditingId=null,embyFormSeq=0,kaCenterTimer=null,embyAiCache={},embyAiSuggestions={},embySeriesDoneShown=false;
 var embyKaQuery='',embyKaExpanded=new Set(),embyKaAccount='';
+var EMBY_CAP_DEFAULT_WINDOWS=[{start:'12:00',end:'14:00'},{start:'18:00',end:'22:00'}];
+var capWindowSeq=0,kaCapWindowsDirty=false,kaCapWindowsSig='';
+function capWindowHtml(prefix,start,end){
+  const id=prefix+(++capWindowSeq);
+  return `<div class="flex" data-cap-window style="gap:8px;align-items:flex-end;margin-top:8px">
+    <div style="flex:1"><label>开始</label><input type="text" id="${id}s" value="${esc(start||'12:00')}" readonly onclick="openTimePicker('${id}s')" onchange="markKaCapDirty()"></div>
+    <div style="flex:1"><label>结束</label><input type="text" id="${id}e" value="${esc(end||'14:00')}" readonly onclick="openTimePicker('${id}e')" onchange="markKaCapDirty()"></div>
+    <div style="flex:none"><button class="ghost" type="button" onclick="removeCapWindow(this)">删除</button></div>
+  </div>`;
+}
+function renderCapWindowList(boxId,list){
+  const box=document.getElementById(boxId);if(!box)return;
+  box.innerHTML=(Array.isArray(list)&&list.length?list:[]).map(item=>capWindowHtml(boxId==='kaCapWindows'?'kaCap':'eCap',item&&item.start,item&&item.end)).join('');
+}
+function addCapWindow(boxId,start,end){
+  const box=document.getElementById(boxId);if(!box)return;
+  box.insertAdjacentHTML('beforeend',capWindowHtml(boxId==='kaCapWindows'?'kaCap':'eCap',start,end));
+  if(boxId==='kaCapWindows'){kaCapWindowsDirty=true;markKaCapDirty()}
+}
+function removeCapWindow(btn){
+  const row=btn&&btn.closest('[data-cap-window]');if(!row)return;
+  const box=row.parentElement;row.remove();
+  if(box&&box.id==='kaCapWindows'){kaCapWindowsDirty=true;markKaCapDirty()}
+}
+function collectCapWindowList(boxId){
+  const box=document.getElementById(boxId);if(!box)return [];
+  return Array.from(box.querySelectorAll('[data-cap-window]')).map(row=>{
+    const inputs=row.querySelectorAll('input');
+    return {start:(inputs[0]&&inputs[0].value||'').trim(),end:(inputs[1]&&inputs[1].value||'').trim()};
+  }).filter(item=>item.start&&item.end);
+}
+function markKaCapDirty(){kaCapWindowsDirty=true}
+function addEmbyCapWindow(){addCapWindow('eCapWindows','12:00','14:00')}
+function addKaCapWindow(){addCapWindow('kaCapWindows','12:00','14:00')}
+
 var embySearchAccountId=null,embySearchSeq=0,embySearchBusy=false,embySearchMode='play';
 var kaIntro=null,kaIntroSeq=0,kaPreviewStep=-1,kaOutro=null,kaOutroSeq=0,kaSeenRun=null;
 var kaPendingAccount='',kaPendingAt=0;
@@ -9630,6 +9746,82 @@ function loadEmbyTemplates(){
     if(keep)sel.value=keep;
   })().finally(()=>{embyTemplatesPromise=null});
   return embyTemplatesPromise;
+}
+function currentEmbyTemplate(){
+  const key=$('#eTpl')?$('#eTpl').value:'';
+  return key?(embyTemplates||[]).find(t=>t.key===key):null;
+}
+function renderEmbyDevicePicker(templateKey, currentDevice, keepCurrent){
+  const sel=$('#eDevicePick');if(!sel)return;
+  const t=templateKey?(embyTemplates||[]).find(x=>x.key===templateKey):null;
+  const opts=(t&&Array.isArray(t.device_options))?t.device_options:[];
+  const cur=String(currentDevice||'').trim();
+  let html='<option value="">自定义 / 当前设备</option>';
+  let found=false;
+  for(const o of opts){
+    const code=String(o.code||'');
+    const name=String(o.name||code);
+    if(code===cur)found=true;
+    html+=`<option value="${esc(code)}">${esc(name)} · ${esc(code)}</option>`;
+  }
+  if(cur&&!found)html+=`<option value="${esc(cur)}">当前设备 · ${esc(cur)}</option>`;
+  sel.innerHTML=html;
+  sel.value=(cur&&(found||keepCurrent))?cur:'';
+}
+function updateEmbyTemplateBehavior(){
+  const t=currentEmbyTemplate();
+  const box=$('#eTplBehavior');
+  if(box)box.textContent=t?(t.behavior||'模板已锁定 Client / Version / User-Agent；Device 可单独选择。')
+    :'自定义身份不锁定模板；Device 需与 UA 平台一致，保存时前后端都会校验。';
+  const hint=$('#eDeviceHint');
+  if(hint)hint.textContent=t
+    ?('当前模板要求 '+(t.device_form||'自定义')+' 形式；选预设会自动写入代号，手改保存时仍会校验。')
+    :'自定义身份可手填 Device，保存时前后端都会校验平台和形式。';
+}
+function syncEmbyHillsUa(){
+  const t=currentEmbyTemplate();
+  if(!t||t.key!=='hills')return;
+  const device=($('#eDevice')&&$('#eDevice').value||'').trim();
+  const opt=(t.device_options||[]).find(x=>x.code===device);
+  if(!opt||!opt.android)return;
+  const ua=$('#eUa');
+  if(ua)ua.value=String(ua.value||'').replace(/android;\s*\d+/i,'android; '+opt.android);
+}
+function applyEmbyDevice(code){
+  const value=String(code||'').trim();
+  if(!value)return;
+  const dev=$('#eDevice');if(dev)dev.value=value;
+  syncEmbyHillsUa();
+}
+function embyDeviceError(t, device, ua){
+  const d=String(device||'').trim();
+  const u=String(ua||'').trim();
+  if(!d)return 'Device 不能为空';
+  const lower=u.toLowerCase();
+  const androidUa=lower.includes('android');
+  const iosUa=lower.includes('iphone')||lower.includes('ios')||lower.includes('ipad');
+  const iphone=/^iPhone(?:\d+,\d+)?$/.test(d);
+  const android=/^(?:PD\d{4}|V\d{4}[A-Z]?|vivo-V\d{4}[A-Z]?)$/.test(d);
+  if(androidUa&&iphone)return 'Android UA 只能选 Android 设备，不能写 iPhone 代号';
+  if(iosUa&&android)return 'iOS UA 只能选 iPhone 设备，不能写 Android 代号';
+  if(!t)return '';
+  const form=t.device_form||'';
+  if(form==='iPhone'&&d!=='iPhone')return '这个客户端只允许通用 Device=iPhone';
+  if(form==='iPhoneXX,X'&&!/^iPhone\d+,\d+$/.test(d))return 'Rex 的 Device 必须是 iPhoneXX,X 具体机型';
+  if(form==='PD'&&!/^PD\d{4}$/.test(d))return 'Hills 的 Device 必须是 PDxxxx';
+  if(form==='V'&&!/^V\d{4}[A-Z]?$/.test(d))return 'CapyPlayer 的 Device 必须是 VxxxxA';
+  if(form==='vivo-V'&&!/^vivo-V\d{4}[A-Z]?$/.test(d))return 'Yamby 的 Device 必须是 vivo-VxxxxA';
+  if(t.key==='hills'){
+    const m=u.match(/android\s*;?\s*(\d+)/i);
+    if(!m)return 'Hills 的 UA 必须写明 Android 版本，如 Hills/1.11.0 (android; 17)';
+    const ver=m[1];
+    const lock={PD2608:'17',PD2602:'17',PD2609:'17',PD2217:'15'};
+    if(lock[d]&&ver!==lock[d])return d==='PD2217'
+      ?('iQOO 10 只允许 Android 15，不能写 '+ver)
+      :('vivo X500 全系出厂 Android 17，不能降级到 '+ver);
+    if(!lock[d]&&['16','17'].indexOf(ver)<0)return 'Hills 的 Android 版本只允许 16/17；X500 只能 17，iQOO 10 只能 15';
+  }
+  return '';
 }
 async function loadEmbyAccounts(){
   const c=accountContext();
@@ -9663,6 +9855,11 @@ function embyState(a){
 function embyCapText(a){
   const cap=Number(a.stream_cap_mb||a.cap_mb_effective||0)||400;
   return cap+'MB';
+}
+function embyCapWindowText(a){
+  const list=Array.isArray(a&&a.cap_windows_effective)?a.cap_windows_effective:(Array.isArray(a&&a.cap_windows)?a.cap_windows:[]);
+  if(!list.length)return '开 App 请求：关闭';
+  return (a&&a.cap_global_enabled?'全局':'本任务')+'开 App：'+list.map(item=>String(item.start||'')+'–'+String(item.end||'')).join(' + ');
 }
 function embyModeText(mode){return mode==='off'?'关闭':mode==='random'?'随机':'开启'}
 function embyEndingText(action){return {clean:'清理进度',mark:'标记看完',keep:'保留进度',random:'随机一种'}[action]||'清理进度'}
@@ -9754,6 +9951,7 @@ function renderEmbyAccounts(){
         <div class="s" style="font-size:10px">间隔上限 ${esc(String(a.interval_days))} 天（实际 ${esc(String(a.interval_days/2))}~${esc(String(a.interval_days))} 天随机） · 拉流 ${esc(embyCapText(a))} · 弱网 ${esc(embyFeatureState(a.weak_net_mode,a.next_weak_net))} · 拉进度 ${esc(embyFeatureState(a.seek_mode,a.next_seek))} · 结尾 ${esc(embyEndingState(a.ending_action,a.next_ending_action))}${a.mode==='probe'?' · 仅探测':''}</div>
         <div class="s" style="font-size:10px">${esc(embyWatchText(a))}</div>
         <div class="s" style="font-size:10px">${esc(embyDurationText(a))}</div>
+        <div class="s" style="font-size:10px">${esc(embyCapWindowText(a))}</div>
         <div class="s" style="font-size:10px">${a.enabled&&a.next_run_at?'下次观看 '+embyFmt(a.next_run_at)+'（'+embyRel(a.next_run_at)+'）':'未排期'}</div>
         ${a.last_detail?`<div class="s" style="font-size:10px">${esc(a.last_detail)}</div>`:''}
         <div class="s" style="font-size:10px;margin-top:2px">${a.last_run_at?('最近执行 '+embyFmt(a.last_run_at)):'尚未执行'}</div>
@@ -9868,6 +10066,9 @@ async function openEmbyForm(id){
   $('#eDevice').value=a?(a.device||''):'';
   $('#eDeviceId').value=a?(a.device_id||''):'';
   $('#eUa').value=a?(a.ua||''):'';
+  renderEmbyDevicePicker(a&&a.template_key?a.template_key:'', a?(a.device||''):'', true);
+  syncEmbyHillsUa();
+  updateEmbyTemplateBehavior();
   $('#eWatchMode').value=a?(a.watch_mode||'latest'):'latest';
   $('#eSeriesId').value=a?(a.watch_series_id||''):'';
   $('#eSeriesName').value=a?(a.watch_series_name||''):'';
@@ -9875,6 +10076,7 @@ async function openEmbyForm(id){
   if(seriesNext){seriesNext.dataset.label=a?(a.watch_next_episode_label||'从第一集开始'):'从第一集开始';seriesNext.textContent='下一次：'+seriesNext.dataset.label}
   $('#eInterval').value=a?a.interval_days:3;
   $('#eCap').value=a?Number(a.stream_cap_mb||400):400;
+  renderCapWindowList('eCapWindows',a&&Array.isArray(a.cap_windows)?a.cap_windows:EMBY_CAP_DEFAULT_WINDOWS);
   const dur=(a&&a.duration)||{};
   $('#eDurMode').value=dur.mode||'bytes';
   $('#eDurMin').value=Math.max(1,Math.round((dur.min_sec||180)/60));
@@ -9885,7 +10087,7 @@ async function openEmbyForm(id){
   eDurModeSync();
   $('#eWeakNet').value=a?(a.weak_net_mode||'on'):'on';
   $('#eSeek').value=a?(a.seek_mode||'on'):'on';
-  $('#eEnding').value=a?(a.ending_action||(a.clean_userdata?'clean':'keep')):'clean';
+  $('#eEnding').value=a?(a.ending_action||(a.clean_userdata?'clean':'keep')):'keep';
   $('#eNotify').value=a?(a.notify_mode||'all'):'all';
   $('#eEnabled').checked=a?!!a.enabled:true;
   $('#embyForm').classList.add('show');
@@ -9935,6 +10137,9 @@ async function applyEmbyTemplate(key){
   $('#eVersion').value=t.version||'';
   $('#eDevice').value=t.device||'';
   $('#eUa').value=t.ua||'';
+  renderEmbyDevicePicker(key, t.device||'', true);
+  syncEmbyHillsUa();
+  updateEmbyTemplateBehavior();
   if(!$('#eDeviceId').value.trim())randomEmbyDeviceId();
 }
 function randomEmbyDeviceId(){
@@ -9951,6 +10156,7 @@ async function saveEmbyAccount(){
     template_key:$('#eTpl').value,
     interval_days:Number($('#eInterval').value)||3,
     stream_cap_mb:Number($('#eCap').value)||400,
+    cap_windows:collectCapWindowList('eCapWindows'),
     duration_mode:$('#eDurMode').value,
     dur_min_sec:Math.max(1,Number($('#eDurMin').value)||3)*60,
     dur_max_sec:Math.max(1,Number($('#eDurMax').value)||5)*60,
@@ -9965,11 +10171,17 @@ async function saveEmbyAccount(){
     notify_mode:$('#eNotify').value,
     enabled:$('#eEnabled').checked?1:0
   };
+  const tpl=currentEmbyTemplate();
+  const device=$('#eDevice').value.trim();
+  const ua=$('#eUa').value.trim();
+  const deviceError=embyDeviceError(tpl,device,ua);
+  if(deviceError){toast(deviceError,1);return}
   if(body.template_key){
+    body.device=device;
     body.device_id=$('#eDeviceId').value.trim();
   }else{
     body.client=$('#eClient').value.trim();body.version=$('#eVersion').value.trim();
-    body.device=$('#eDevice').value.trim();body.ua=$('#eUa').value.trim();
+    body.device=device;body.ua=ua;
     body.device_id=$('#eDeviceId').value.trim();
   }
   if(body.icon_url&&!safeHttpUrl(body.icon_url)){toast('图标仅支持安全的 HTTP / HTTPS URL',1);return}
@@ -10306,7 +10518,7 @@ function kaPlayIntro(account,item,accountData){
       if(!kaIntro||kaIntro.token!==token)return;
       const t=Math.min(1,(performance.now()-started)/KA_INTRO_MS);
       kaIntroRender(t);
-      if(t>=1){kaPreviewStep=7;const done=kaIntro.resolve;kaIntro=null;done(true);return}
+      if(t>=1){kaPreviewStep=4;const done=kaIntro.resolve;kaIntro=null;done(true);return}
       kaIntro.timer=setTimeout(tick,80);
     };
     tick();
@@ -10314,7 +10526,8 @@ function kaPlayIntro(account,item,accountData){
 }
 function kaIntroRender(t){
   const intro=kaIntro;if(!intro)return;
-  const idx=Math.min(7,Math.floor(t*8));
+  // 预演只到「看详情页」；「加载播放」从真实起播开始由后台步骤接管。
+  const idx=Math.min(4,Math.floor(t*5));
   kaPreviewStep=idx;
   const title=document.getElementById('kaModalTitle');
   if(title)title.textContent=intro.account||'保活中心';
@@ -10398,7 +10611,7 @@ var KA_FLOW = [
   ['看详情页', ['正在浏览详情页','看详情页']],
   ['加载播放', ['正在获取播放地址','视频加载中','加载播放']],
   ['模拟弱网', ['起播缓冲','网络卡顿','模拟弱网']],
-  ['开始播放', ['开始观看','开始播放','正常观看中']],
+  ['稳定播放', ['开始观看','开始播放','正常观看中']],
   ['快进播放', ['拖动进度条','快进播放']],
   ['断开播放', ['本次观看结束','正在退出播放','断开播放']],
   ['结尾操作', ['已清除观看记录','已标记看完','保留观看进度','结尾操作']],
@@ -10573,6 +10786,12 @@ async function refreshKaCenter(){
   if(document.activeElement!==$('#kaWindowOn'))$('#kaWindowOn').value=cfg.window_enabled?'1':'0';
   if(document.activeElement!==$('#kaWindowStart'))$('#kaWindowStart').value=cfg.window_start||'01:00';
   if(document.activeElement!==$('#kaWindowEnd'))$('#kaWindowEnd').value=cfg.window_end||'06:00';
+  if(document.activeElement!==$('#kaCapGlobalOn'))$('#kaCapGlobalOn').checked=!!cfg.cap_global_enabled;
+  const capSig=JSON.stringify(cfg.cap_global_windows||EMBY_CAP_DEFAULT_WINDOWS);
+  if(!kaCapWindowsDirty&&capSig!==kaCapWindowsSig){
+    kaCapWindowsSig=capSig;
+    renderCapWindowList('kaCapWindows',cfg.cap_global_windows||EMBY_CAP_DEFAULT_WINDOWS);
+  }
 }
 function onKaSearch(value){
   kaQuery=String(value||'').trim().toLowerCase();
@@ -10669,8 +10888,10 @@ async function cancelKaJob(id){
 async function saveKaSettings(){
   const body={concurrency:Number($('#kaConc').value)||1,retry_hours:Number($('#kaRetry').value)||4,
     window_enabled:Number($('#kaWindowOn').value)||0,window_start:$('#kaWindowStart').value||'01:00',
-    window_end:$('#kaWindowEnd').value||'06:00'};
-  try{await api('/api/emby/keepalive/settings',{method:'PUT',body:JSON.stringify(body)});toast('设置已保存');await refreshKaCenter()}
+    window_end:$('#kaWindowEnd').value||'06:00',
+    cap_global_enabled:$('#kaCapGlobalOn').checked?1:0,
+    cap_global_windows:collectCapWindowList('kaCapWindows')};
+  try{await api('/api/emby/keepalive/settings',{method:'PUT',body:JSON.stringify(body)});kaCapWindowsDirty=false;kaCapWindowsSig='';toast('设置已保存');await refreshKaCenter()}
   catch(e){toast(e.message||'保存失败',1)}
 }
 async function loadKaHistory(){
@@ -17454,7 +17675,7 @@ function kaHudSync(live){
        desc:'这里只换面板高亮色，深色 / 浅色模式仍由右上角日夜按钮控制；主题色会同步到所有设备。',
        prepare:function(){openSettingsCard('appearanceCard');if(typeof setAppearanceTab==='function')setAppearanceTab('theme')}},
       {key:'component',sel:'#appearanceCard .comp-grid',tab:'settings',pos:'top',title:'右上角组件',
-       desc:'组件决定日夜、账号、退出三件套的皮肤；像素、专注、手绘成套更换，选完立即生效。',
+       desc:'组件决定日夜、账号、搜索三件套的皮肤；像素、专注、手绘成套更换，选完立即生效。',
        prepare:function(){openSettingsCard('appearanceCard');if(typeof setAppearanceTab==='function')setAppearanceTab('component')}},
       {key:'dock',sel:'#appearanceCard .dock-grid',tab:'settings',pos:'bottom',title:'底部导航',
        desc:'经典、悬浮、简约、浮岛四种底栏样式；手机上也能直接切换，当前样式会标出来。',
@@ -18238,6 +18459,36 @@ html[data-theme="dark"][data-component="sketch"] #accountTop+.cs-control.cs-head
   #accountTop+.cs-control.cs-header .cs-trigger{padding:0 3px 0 7px;gap:2px}
   #accountTop+.cs-control.cs-header .cs-chev{width:13px;height:13px}
 }
+/* 顶栏宽度分配：Logo 与右侧操作固定，账号选择器先收缩并省略，退出按钮永不被顶出 */
+header{min-width:0}
+header>.logo{flex:0 0 auto;min-width:0;overflow:hidden}
+header>.logo .logo-copy{min-width:0;overflow:hidden}
+header>.logo .logo-title{min-width:0;overflow:hidden}
+header>.logo .brand-wordmark{max-width:100%}
+header>.spacer{flex:1 1 0;min-width:0}
+#hdrSet{flex:0 1 auto;min-width:0;max-width:100%}
+#hdrSet #btnTheme{flex:0 0 auto}
+#hdrSet #btnFeatureSearch{flex:0 0 auto}
+#accountTop+.cs-control.cs-header{
+  flex:0 1 auto;
+  width:auto;
+  min-width:48px;
+  max-width:160px;
+}
+#accountTop+.cs-control.cs-header .cs-trigger{width:100%;min-width:0}
+#accountTop+.cs-control.cs-header .cs-value{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:319px){
+  header>.logo .logo-title{display:none}
+}
+@media(max-width:300px){
+  header>.logo .logo-copy{display:none}
+}
+@media(max-width:389px){
+  html[data-component="sketch"] .hdr-set{gap:5px}
+  html[data-component="sketch"] #btnTheme{width:60px}
+  html[data-component="sketch"] #btnTheme .sk-switch{font-size:10.4px}
+  html[data-component="sketch"] #btnFeatureSearch{padding:0 8px}
+}
 </style>
 <div class="cs-sheet-layer" id="csSheetLayer" hidden>
   <div class="cs-sheet-backdrop" data-cs-close></div>
@@ -18696,5 +18947,7 @@ html[data-theme="dark"][data-component="sketch"] #accountTop+.cs-control.cs-head
 })();
 </script>
 
+<script src="/static/feature-search-config.js"></script>
+<script src="/static/feature-search.js"></script>
 </body>
 </html>

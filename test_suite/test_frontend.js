@@ -2,6 +2,8 @@
 // 原前端代码提取后运行；不访问服务器，不依赖第三方 DOM 库。
 const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('assert');
 const html=fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8');
+const featureConfigJs=fs.readFileSync(path.join(__dirname,'../web/static/feature-search-config.js'),'utf8');
+const featureSearchJs=fs.readFileSync(path.join(__dirname,'../web/static/feature-search.js'),'utf8');
 // 按「下一个 autof 表单」截取，避免断言依赖表单兄弟顺序。
 function cardOf(id){
   const start=html.indexOf('id="'+id+'"');
@@ -351,7 +353,7 @@ async function test(name,fn){
     assert(html.includes('--sk-chip:36px')&&html.includes('html[data-theme="dark"][data-component="sketch"] #accountTop'));
     assert(html.includes('filter id="sketchy"')&&html.includes('feTurbulence')&&html.includes('feDisplacementMap'));
     assert(html.includes('filter id="sketchy-sm"')&&html.includes('filter id="sketchy-md"'));
-    assert(html.includes('html[data-component="sketch"] #accountTop')&&html.includes('html[data-component="sketch"] #btnPanelOut'));
+    assert(html.includes('html[data-component="sketch"] #accountTop')&&html.includes('html[data-component="sketch"] #btnFeatureSearch'));
     assert(html.includes('id="skMountTop"')&&html.includes('id="skChk"'));
     assert(html.includes('sketch:{name:\'手绘\''));
     assert(html.includes("input:checked~.sk-box"));
@@ -1231,15 +1233,15 @@ async function test(name,fn){
     for(const v of ['#0e2b26','#dbe4cf','#171714','#e6e3da','#0b0f22','#e7dcc6','#101018','#e7e3da'])assert(html.includes('--tg-track:'+v));
     assert(html.includes('#btnTheme{width:64px;height:34px')&&html.includes('#btnTheme{width:52px;height:28px'));
   });
-  await test('顶部账号、日夜开关、退出统一为同款玻璃胶囊',async()=>{
-    assert(html.includes('#accountTop,#btnPanelOut{')&&html.includes('height:34px;border-radius:999px'));
+  await test('顶部账号、日夜开关、搜索统一为同款玻璃胶囊',async()=>{
+    assert(html.includes('#accountTop,#btnFeatureSearch{')&&html.includes('height:34px;border-radius:999px'));
     assert(html.includes('background-color:var(--tg-track)'));
-    assert(html.includes('#accountTop:hover,#btnPanelOut:hover{border-color:var(--acc)'));
-    assert(html.includes('#accountTop,#btnPanelOut{height:31px}')&&html.includes('#accountTop,#btnPanelOut{height:28px}'));
-    assert(html.includes('#accountTop,#btnPanelOut{height:33px}'));
-    assert(html.includes('#btnPanelOut{padding-inline:20px 9px}')&&html.includes('#btnPanelOut::before{font-size:10.5px}'));
-    assert(!html.includes('content:"退出"'));
-    assert(html.includes('#btnPanelOut::before{content:"";position:absolute;left:10px'));
+    assert(html.includes('#accountTop:hover,#btnFeatureSearch:hover{border-color:var(--acc)'));
+    assert(html.includes('#accountTop,#btnFeatureSearch{height:31px}')&&html.includes('#accountTop,#btnFeatureSearch{height:28px}'));
+    assert(html.includes('#accountTop,#btnFeatureSearch{height:33px}'));
+    assert(html.includes('#btnFeatureSearch{padding:0 14px')&&html.includes('#btnFeatureSearch svg{width:15px'));
+    assert(!html.includes('#btnFeatureSearch::before'));
+    assert(html.includes('class="pill" id="btnFeatureSearch" type="button" onclick="openFeatureSearch()"'));
     const accRule=(html.match(/#accountTop\{[^}]*appearance:none[^}]*\}/)||[''])[0];
     assert(accRule.length>0&&!accRule.includes('svg+xml'));
     assert(html.includes('@media(max-width:390px)'));
@@ -2016,7 +2018,7 @@ async function test(name,fn){
     assert(html.includes('function kaPlaySync(live)'));
     assert(html.includes('kaPlaySync(live);'));
     ['准备观看','登录账号','连接服务','浏览片库','看详情页','加载播放',
-     '模拟弱网','开始播放','快进播放','断开播放','结尾操作','结束任务'].forEach(label=>{
+     '模拟弱网','稳定播放','快进播放','断开播放','结尾操作','结束任务'].forEach(label=>{
       assert(html.includes(`['${label}',`), '保活步骤缺少：'+label);
     });
     assert(html.includes("title.textContent=running?(live.account||'保活中心'):(kaPendingAccount||'保活中心')"));
@@ -2028,7 +2030,8 @@ async function test(name,fn){
     assert(html.includes('function kaBridge(account,item,accountData)'));
     assert(html.includes("kaBridge(account.name||'当前任务',introItem,account)"));
     assert(html.includes("pctBox.innerHTML='0<i>%</i>'")&&html.includes("bar.style.width='0%'"),'预演只能走步骤，不能推进度条');
-    assert(html.includes('kaPreviewStep=7')&&html.includes('kaFlowStates(live,preview)'),'播放要接续预演步骤');
+    assert(html.includes('const idx=Math.min(4,Math.floor(t*5))'),'预演只走到看详情页');
+    assert(html.includes('kaPreviewStep=4')&&html.includes('kaFlowStates(live,preview)'),'真实播放从加载播放接续预演');
     assert(html.includes('!(previewFloor&&index<minStep)'),'预演已走完的可选步骤不能误判为跳过');
     assert(html.includes('function kaStartOutro(account,item,endingAction)'));
     assert(html.includes('function kaEndingLabel(action)'));
@@ -2049,6 +2052,7 @@ async function test(name,fn){
     assert(!html.includes('id="eClean"'),'旧清除记录复选框应被结尾操作替代');
     assert(html.includes("weak_net_mode:$('#eWeakNet').value"));
     assert(html.includes("ending_action:$('#eEnding').value"));
+    assert(html.includes("$('#eEnding').value=a?(a.ending_action||(a.clean_userdata?'clean':'keep')):'keep';"),'新任务默认保留进度');
     assert(!html.includes('id="kaLiveTitle"'));
     assert(html.includes('@media(min-width:901px) and (hover:hover)'));
     assert(html.includes('class="empty empty-wf"'));
@@ -3607,6 +3611,10 @@ async function test(name,fn){
     assert(html.includes('class="ka-window-row"')&&html.includes('id="kaWindowStart"')&&html.includes("openTimePicker('kaWindowStart')")&&html.includes("openTimePicker('kaWindowEnd')"),'保活中心时间范围要复用现有自绘时间滚轮');
     assert(!html.includes('openKaTimeSheet(')&&!html.includes('class="time-row"'),'保活中心不再保留旧版底部双列时间组件');
     assert(html.includes("window_enabled:Number")&&html.includes("window_start:$('#kaWindowStart').value"),'总时间范围要随设置保存');
+    assert(html.includes('id="eCapWindows"')&&html.includes('id="kaCapWindows"')&&html.includes('addEmbyCapWindow()')&&html.includes('addKaCapWindow()'),'任务和保活中心都要有可无限新增的开 App 时间段');
+    assert(html.includes("cap_windows:collectCapWindowList('eCapWindows')")&&html.includes("cap_global_windows:collectCapWindowList('kaCapWindows')"),'任务和全局开 App 时间段都要随保存提交');
+    assert(backend.includes('async def tick_capability_pings(')&&backend.includes('_ensure_cap_ping_rows(')&&backend.includes('CAP_PING_PRE_SEC'),'后端要独立调度 Capabilities 并支持排期前 10 分钟额外一次');
+    assert(!backend.includes('cap_ok = await _report_capabilities(client, base, headers, token)'),'正式播放链路不再夹带 Capabilities');
     assert(backend.includes('def in_watch_window(')&&backend.includes('def next_window_start('),'后端要按总时间范围判断并推迟排期');
   });
   await test('面板时间与日期控件统一复用自绘组件',async()=>{
@@ -3639,6 +3647,23 @@ async function test(name,fn){
     assert.strictEqual(q('#eClient').value,'SenPlayer');
     assert.strictEqual(q('#eVersion').value,'2.0.5');
     assert(seen.filter(p=>p==='/api/emby/templates').length>=2,'模板未加载时点套用要能补拉');
+  });
+  await test('观看保号设备预设按模板显示真机名并校验 Hills 版本',async()=>{
+    assert(html.includes('id="eDevicePick"')&&html.includes('id="eTplBehavior"')&&html.includes('id="eDeviceHint"'),'身份模板下面要有只读说明和设备预设');
+    assert(html.includes('function renderEmbyDevicePicker(')&&html.includes('function applyEmbyDevice('),'缺少设备预设渲染和写入函数');
+    assert(html.includes('const deviceError=embyDeviceError(tpl,device,ua)')&&html.includes('body.device=device'),'保存模板账号时也要提交 device 并做前端校验');
+    ex("embyTemplates=[{key:'hills',name:'Hills',client:'Hills',version:'1.11.0',device:'PD2608',ua:'Hills/1.11.0 (android; 17)',device_form:'PD',behavior:'三件套带 auth query',device_options:[{name:'vivo X500 Pro',code:'PD2608',android:'17'},{name:'iQOO 10',code:'PD2217',android:'15'}]},{key:'rex',name:'Rex',client:'Rex',version:'1.2',device:'iPhone17,2',ua:'Rex-Standard/1.2',device_form:'iPhoneXX,X',behavior:'无 query',device_options:[{name:'iPhone 16 Pro Max',code:'iPhone17,2'},{name:'iPhone 18 Pro Max',code:'iPhone19,7'}]}]");
+    ex("renderEmbyDevicePicker('hills','PD2217',true)");
+    assert(q('#eDevicePick').innerHTML.includes('vivo X500 Pro')&&q('#eDevicePick').innerHTML.includes('PD2217'),'设备下拉要显示真机名和代号');
+    assert.strictEqual(q('#eDevicePick').value,'PD2217','编辑旧账号时要选中当前设备');
+    q('#eTpl').value='hills';q('#eDevice').value='PD2217';q('#eUa').value='Hills/1.11.0 (android; 17)';
+    ex("applyEmbyDevice('PD2217')");
+    assert.strictEqual(q('#eUa').value,'Hills/1.11.0 (android; 15)','选 iQOO 10 要自动把 Hills UA 改成 Android 15');
+    assert(ex("embyDeviceError(embyTemplates[0],'PD2608','Hills/1.11.0 (android; 16)')").includes('不能降级'),'X500 写 16 前端要拦');
+    assert(ex("embyDeviceError(embyTemplates[0],'PD2217','Hills/1.11.0 (android; 16)')").includes('iQOO 10'),'iQOO 10 写 16 前端要拦');
+    assert.strictEqual(ex("embyDeviceError(embyTemplates[0],'PD2608','Hills/1.11.0 (android; 17)')"),'','X500 17 应通过');
+    assert(ex("embyDeviceError(embyTemplates[1],'iPhone','Rex-Standard/1.2')").includes('iPhoneXX,X'),'Rex 通用 iPhone 前端要拦');
+    assert.strictEqual(ex("embyDeviceError(embyTemplates[1],'iPhone17,2','Rex-Standard/1.2')"),'','Rex 具体机型应通过');
   });
   await test('观看保号任务状态已启用时直接显示下次排期',async()=>{
     assert(html.includes("if(!a.enabled)return ['off','未启用']"),'未启用才显示状态文字');
@@ -3705,7 +3730,7 @@ async function test(name,fn){
   });
   await test('原生选择框全部接入自绘智能选择器',async()=>{
     const selects=(html.match(/<select\b/g)||[]).length;
-    assert.strictEqual(selects,54,'页面原生 select 数量应保持 54 个');
+    assert.strictEqual(selects,55,'页面原生 select 数量应保持 55 个');
     assert(html.includes('<style id="cs-select-styles">'),'缺少自绘选择器样式');
     assert(html.includes('.cs-native{position:absolute!important'),'原生 select 必须视觉隐藏但保留表单值');
     assert(html.includes('var FORCE_SHEET=new Set(['),'动态数据类 select 必须强制走底部面板');
@@ -3737,6 +3762,12 @@ async function test(name,fn){
     assert(!html.includes("$('#pTarget').focus()"),'打开诗词签到时不能聚焦原生 select，iOS 会自动弹系统菜单');
     assert(!html.includes("$('#gdGroup').focus()"),'打开防群验证时不能聚焦原生 select，iOS 会自动弹系统菜单');
   });
+  await test('顶栏长账号名先收缩省略，搜索按钮不被顶出',async()=>{
+    assert(/header>\.logo\{flex:0 0 auto;min-width:0;overflow:hidden\}/.test(html),'顶栏 Logo 不能挤占右侧操作区');
+    assert(/#accountTop\+\.cs-control\.cs-header\{[^}]*flex:0 1 auto[^}]*min-width:48px/.test(html),'账号选择器必须可收缩并保留最小可点宽度');
+    assert(/#accountTop\+\.cs-control\.cs-header \.cs-value\{[^}]*text-overflow:ellipsis/.test(html),'长账号名必须省略而不是撑宽顶栏');
+    assert(/#hdrSet #btnFeatureSearch\{flex:0 0 auto\}/.test(html),'搜索按钮必须固定宽度，不能被账号名顶出屏幕');
+  });
   await test('手机端按钮组统一网格与任务更多菜单',async()=>{
     assert(html.includes('<style id="button-layout-unified">'),'缺少统一按钮布局样式');
     const css=html.slice(html.indexOf('<style id="button-layout-unified">'),html.indexOf('</style>',html.indexOf('<style id="button-layout-unified">')));
@@ -3764,6 +3795,57 @@ async function test(name,fn){
     assert(html.includes('font-variant-numeric:tabular-nums'),'时间必须使用等宽数字');
     assert(html.includes('#mAutoHub .mset-state.is-time .mset-state-text{padding-left:.3em}'),'时间与圆点要多留 0.3em');
     assert(html.includes('#mAutoHub .mset-state.off .mset-dot'),'已关闭必须使用暗灰圆点');
+  });
+  await test('全局功能搜索：顶栏入口与设置页退出迁移',async()=>{
+    assert(html.includes('class="pill" id="btnFeatureSearch" type="button" onclick="openFeatureSearch()"'),'顶栏必须是搜索入口');
+    assert(html.includes('id="btnPanelOut" onclick="btnPanelOut()"'),'退出面板必须保留原函数绑定');
+    assert(html.indexOf('id="btnPanelOut"')>html.indexOf('id="tab-settings"'),'退出面板必须移到设置页内部');
+    assert(html.indexOf('id="panelExitCard"')>html.indexOf('id="tab-settings"'),'设置页底部必须有退出卡片');
+    assert(html.includes('<script src="/static/feature-search-config.js"></script>'),'缺少功能清单配置文件');
+    assert(html.includes('<script src="/static/feature-search.js"></script>'),'缺少搜索界面脚本');
+    assert(html.includes('日夜切换、账号、搜索成套更换'),'组件说明必须同步顶栏搜索入口');
+    assert(html.includes("desc:'组件决定日夜、账号、搜索三件套的皮肤"),'组件引导必须同步顶栏搜索入口');
+    assert(!html.includes('<span><i></i>退出</span>'),'组件卡片不得残留退出标签');
+  });
+  await test('全局功能搜索：全屏层、iOS 字号与三套组件皮肤',async()=>{
+    assert(html.includes('.fs-layer{position:fixed;inset:0;z-index:12400'),'搜索层必须全屏覆盖');
+    assert(html.includes('#featureSearchInput{')&&html.includes('font-size:16px'),'搜索框字号不能小于 16px');
+    assert(html.includes('#featureSearchInput{flex:1;min-width:0;width:100%;height:42px'),'移动端输入框必须可收缩');
+    assert(html.includes('.fs-layer.on{opacity:1;visibility:visible'),'搜索层必须有打开态');
+    assert(html.includes('html.fs-open,html.fs-open body{overflow:hidden}'),'打开搜索层必须锁背景滚动');
+    assert(html.includes('html[data-component="focus"] .fs-field'),'专注组件必须适配搜索框');
+    assert(html.includes('html[data-component="sketch"] .fs-field'),'手绘组件必须适配搜索框');
+    assert(html.includes('@keyframes fsHit')&&featureSearchJs.includes('var HIT_MS = 1500'),'定位高亮必须为 1.5 秒');
+    assert(html.includes('.fs-item.sel')&&html.includes('.fs-lock'),'结果必须支持键盘选中与锁定标记');
+  });
+  await test('全局功能搜索：清单集中维护且覆盖关键功能',async()=>{
+    const sandbox={window:{},console};
+    vm.runInNewContext(featureConfigJs,sandbox,{timeout:1000});
+    const items=sandbox.window.FEATURE_SEARCH_ITEMS;
+    assert(Array.isArray(items)&&items.length>=80,'功能清单至少覆盖 80 项');
+    assert(new Set(items.map(x=>x.key)).size===items.length,'功能 key 必须唯一');
+    assert(items.every(x=>x.name&&x.path&&x.tab&&x.target&&x.icon&&Array.isArray(x.aliases)&&x.aliases.length),'每项必须有名称、路径、页面、目标、图标和别名');
+    assert(items.some(x=>x.name==='定时签到'&&x.aliases.includes('打卡')&&x.py.includes('qd')),'签到必须支持打卡和拼音 qd');
+    assert(items.some(x=>x.name==='观看保号'&&x.aliases.includes('Emby'.toLowerCase())&&x.py.includes('bh')),'观看保号必须支持 Emby 和拼音 bh');
+    assert(items.some(x=>x.name==='CF 验证环境'&&x.aliases.includes('swap')&&x.aliases.includes('虚拟内存')),'CF 环境必须支持 swap / 虚拟内存');
+    assert(items.some(x=>x.name==='保活中心'&&x.path.join(' › ')==='自动 › 观看保号 › 保活中心'),'保活中心路径必须为面包屑格式');
+    assert(items.some(x=>x.name==='服务器管理'&&x.locked===true),'服务器管理必须标记为需解锁');
+    assert(items.some(x=>x.name==='服务器终端'&&x.lockTarget==='serverLocked'),'服务器子页锁定后必须回落到解锁卡片');
+  });
+  await test('全局功能搜索：实时结果、最近使用与只定位不执行',async()=>{
+    assert(featureSearchJs.includes('var MAX_RECENT = 6')&&featureSearchJs.includes('RECENT_KEY'),'最近使用必须最多 6 个并持久化');
+    assert(featureSearchJs.includes('function search(q)')&&featureSearchJs.includes('function score(item, q)'),'必须支持实时匹配');
+    assert(featureSearchJs.includes("indexOf(' › ')")||featureSearchJs.includes(".join(' › ')"),'结果必须显示面包屑路径');
+    assert(featureSearchJs.includes('ArrowDown')&&featureSearchJs.includes('ArrowUp')&&featureSearchJs.includes('Enter'),'必须支持键盘选择');
+    assert(featureSearchJs.includes("input.focus({preventScroll: true})"),'打开后必须自动聚焦且不跳动');
+    assert(featureSearchJs.includes('window.goTab(item.tab)'),'点击结果必须切页');
+    assert(featureSearchJs.includes('openFolds(target)')&&featureSearchJs.includes('scrollIntoView'),'点击结果必须展开折叠并滚动定位');
+    assert(featureSearchJs.includes("classList.add('fs-hit')")&&featureSearchJs.includes('HIT_MS'),'定位后必须高亮 1.5 秒');
+    assert(featureSearchJs.includes('window.mAutoOpenCard')&&featureSearchJs.includes('window.switchAITool'),'移动端自动化和 AI 子页必须能定位');
+    assert(featureSearchJs.includes("row.click()"),'移动端设置必须复用原设置详情入口');
+    assert(featureSearchJs.includes('/^[A-Za-z_][\\w-]*$/'),'定位解析必须同时支持 id 与属性选择器');
+    assert(featureSearchJs.includes("window[item.open](item.openArg)"),'只读弹窗/原页签必须通过原入口打开');
+    assert(!featureSearchJs.includes('unlockServerConsole')&&!featureSearchJs.includes('save('),'搜索不能绕过解锁或触发保存');
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));

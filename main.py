@@ -12653,6 +12653,7 @@ async def emby_keepalive_loop():
         while True:
             try:
                 await emby_keepalive.tick(runtime.db, key, _emby_ka_notify)
+                await emby_keepalive.tick_capability_pings(runtime.db, key, _emby_ka_notify)
             except Exception as e:
                 log.warning("观看保号循环异常: %s", e)
             await asyncio.sleep(emby_keepalive.TICK_SEC)
@@ -20535,7 +20536,8 @@ def _static_asset_version() -> str:
     digest = hashlib.sha256()
     found = False
     for rel in ("server.css", "server.js", "vendor/xterm.js",
-                "vendor/addon-fit.js", "vendor/xterm.css"):
+                "vendor/addon-fit.js", "vendor/xterm.css",
+                "feature-search-config.js", "feature-search.js"):
         path = BASE / "web" / "static" / rel
         try:
             digest.update(path.read_bytes())
@@ -20555,7 +20557,8 @@ def _version_static_assets(html: str) -> str:
     if not version:
         return html
     for asset in ("server.css", "server.js", "vendor/xterm.js",
-                  "vendor/addon-fit.js", "vendor/xterm.css"):
+                  "vendor/addon-fit.js", "vendor/xterm.css",
+                  "feature-search-config.js", "feature-search.js"):
         html = html.replace(f'"/static/{asset}"', f'"/static/{asset}?v={version}"')
     return html
 
@@ -20642,6 +20645,20 @@ async def server_console_css():
 @app.get("/static/server.js")
 async def server_console_js():
     return FileResponse(BASE / "web" / "static" / "server.js",
+                        media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache, must-revalidate"})
+
+
+@app.get("/static/feature-search-config.js")
+async def feature_search_config_js():
+    return FileResponse(BASE / "web" / "static" / "feature-search-config.js",
+                        media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache, must-revalidate"})
+
+
+@app.get("/static/feature-search.js")
+async def feature_search_js():
+    return FileResponse(BASE / "web" / "static" / "feature-search.js",
                         media_type="application/javascript",
                         headers={"Cache-Control": "no-cache, must-revalidate"})
 

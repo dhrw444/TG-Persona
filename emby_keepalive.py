@@ -33,11 +33,19 @@ log = logging.getLogger("persona.emby")
 
 TICK_SEC = 20                 # 调度循环间隔
 HEARTBEAT_SEC = 10            # 播放心跳间隔（真实播放器节奏）
+HB_FIRST_SLOW_P = 0.35        # 首跳偶尔拖到 17~20 秒，贴近真实起播
+HB_FIRST_SLOW_RANGE = (1.72, 2.0)
+HB_FIRST_NORMAL_RANGE = (0.91, 1.0)
+HB_JITTER_RANGE = (1.0, 1.26) # 后续心跳轻微抖动，偶尔到 12.6 秒
+HB_DROP_P = 0.08              # 偶发丢一拍 Progress
+HB_DROP_MAX = 1
+STOP_DISCONNECT_DELAY_SEC = 0.8  # 先 Stopped，再保持连接约 0.8 秒后断流
 PLAN_STEP_SEC = 10            # 播放计划粒度（与心跳间隔独立，测试可只压缩心跳）
 STALL_RANGE = (2.0, 5.0)      # 模拟网络卡顿时多等几秒
-SEGMENT_MB = 20               # 每跳拉流分段
+SEGMENT_MB = 20               # 每跳拉流分段上限
+STREAM_READAHEAD_SEC = 25     # 播放器保持的读前缓冲，按码率换算成字节
 CLEAN_DELAY_SEC = 1.5          # Stopped 落库后再清观看记录
-# 真实 SenPlayer 起播时携带的会话查询参数；只用于 Sessions/Playing，不带到进度/停止。
+# 真实 SenPlayer 三件套共用的 browse query；query 不带 token。
 SESSION_PLAYING_QUERY = (
     "StartIndex=0&Limit=30&Fields=BasicSyncInfo,ProviderIds,MediaSources,MediaStreams,"
     "Chapters,Overview,Genres,People,ParentId,SortName,DateCreated,CanDelete,CanDownload,"
@@ -61,15 +69,123 @@ BUILTIN_PROFILE = {
 # 模板里的 device_id 留空，套用模板时按账号随机生成，不写入真实设备号。
 BUILTIN_TEMPLATES = [
     ("senplayer", "SenPlayer", "SenPlayer", "6.4.1", "iPhone", "SenPlayer/6.4.1"),
-    ("eplayerx", "EplayerX", "EplayerX", "10.0.22", "iPhone", "EplayerX/10.0.22"),
+    ("eplayerx", "EPlayerX", "EPlayerX", "10.0.24", "iPhone", "EPlayerX/10.0.24 (iPhone;iOS 27.3; Apple)"),
     ("forward", "Forward", "Forward", "1.3.18", "iPhone", "Forward-Standard/1.3.18"),
     ("rex", "Rex", "Rex", "1.2", "iPhone17,2", "Rex-Standard/1.2"),
-    ("hills", "Hills", "Hills", "1.6.0", "PD2505", "Hills/1.6.0 (android; 16)"),
-    ("yamby", "Yamby", "Yamby", "2.0.0.5", "vivo-V2505A", "Yamby/2.0.0.5(Android)"),
+    ("hills", "Hills", "Hills", "1.11.0", "PD2608", "Hills/1.11.0 (android; 17)"),
+    ("yamby", "Yamby", "Yamby", "2.1.0.11", "vivo-V2608A", "Yamby/2.1.0.11(Android)"),
+    ("capyplayer", "CapyPlayer", "CapyPlayer", "1.1.8", "V2608A", "CapyPlayer/1.1.8"),
+    ("lenna", "Lenna", "Lenna", "1.0.18", "iPhone", "Lenna/1.0.18"),
 ]
+
+# 真机名与各客户端自己的设备代号。模板只展示真机名，写入请求时再按当前软件换代号。
+ANDROID_DEVICE_MODELS = (
+    {"name": "vivo X500 Pro", "android": "17", "hills": "PD2608",
+     "capyplayer": "V2608A", "yamby": "vivo-V2608A"},
+    {"name": "vivo X500 Pro Max", "android": "17", "hills": "PD2602",
+     "capyplayer": "V2602A", "yamby": "vivo-V2602A"},
+    {"name": "vivo X500", "android": "17", "hills": "PD2609",
+     "capyplayer": "V2609A", "yamby": "vivo-V2609A"},
+    {"name": "iQOO 16", "android": "17", "hills": "PD2606",
+     "capyplayer": "V2606A", "yamby": "vivo-V2606A"},
+    {"name": "iQOO 15", "android": "16", "hills": "PD2505",
+     "capyplayer": "V2505A", "yamby": "vivo-V2505A"},
+    {"name": "iQOO 10", "android": "15", "hills": "PD2217",
+     "capyplayer": "V2217A", "yamby": "vivo-V2217A"},
+)
+
+# Rex 只给具体 iPhone 机型；去掉 Plus 和 e，保留 14~18 代 16 个。
+REX_IPHONE_MODELS = (
+    ("iPhone 14", "iPhone14,7"),
+    ("iPhone 14 Pro", "iPhone15,2"),
+    ("iPhone 14 Pro Max", "iPhone15,3"),
+    ("iPhone 15", "iPhone15,4"),
+    ("iPhone 15 Pro", "iPhone16,1"),
+    ("iPhone 15 Pro Max", "iPhone16,2"),
+    ("iPhone 16", "iPhone17,3"),
+    ("iPhone 16 Pro", "iPhone17,1"),
+    ("iPhone 16 Pro Max", "iPhone17,2"),
+    ("iPhone 17", "iPhone18,3"),
+    ("iPhone 17 Pro", "iPhone18,1"),
+    ("iPhone 17 Pro Max", "iPhone18,2"),
+    ("iPhone Air", "iPhone18,4"),
+    ("iPhone 18 Pro", "iPhone19,2"),
+    ("iPhone 18 Pro Max", "iPhone19,7"),
+    ("iPhone Duo", "iPhone19,4"),
+)
+
+# 只有这些 Hills 设备锁死 Android 版本；其它机型允许 16/17，18 一律拒绝。
+HILLS_ANDROID_LOCK = {
+    "PD2608": "17", "PD2602": "17", "PD2609": "17",   # X500 全系出厂 17，不能降级
+    "PD2217": "15",                                    # iQOO 10 只允许 15
+}
+HILLS_ANDROID_DEFAULT = {
+    "PD2608": "17", "PD2602": "17", "PD2609": "17",
+    "PD2606": "17", "PD2505": "16", "PD2217": "15",
+}
+HILLS_ANDROID_COMMON = ("16", "17")
+
+TEMPLATE_DEVICE_META = {
+    "senplayer": {
+        "platform": "ios", "device_form": "iPhone",
+        "device_options": [{"name": "iPhone（通用）", "code": "iPhone"}],
+        "behavior": "三件套带 browse query，query 不带 token；心跳 10 秒，首跳偶发 17~20 秒；Stopped 后约 0.8 秒断流；需先登录。",
+    },
+    "eplayerx": {
+        "platform": "ios", "device_form": "iPhone",
+        "device_options": [{"name": "iPhone（通用）", "code": "iPhone"}],
+        "behavior": "三件套不带 query；心跳 10 秒；Stopped 后约 0.8 秒断流；需先登录。",
+    },
+    "forward": {
+        "platform": "ios", "device_form": "iPhone",
+        "device_options": [{"name": "iPhone（通用）", "code": "iPhone"}],
+        "behavior": "三件套不带 query；心跳 10 秒；Stopped 后约 0.8 秒断流。偶发没有 Playing 不单独做规则。",
+    },
+    "rex": {
+        "platform": "ios", "device_form": "iPhoneXX,X",
+        "device_options": [{"name": name, "code": code} for name, code in REX_IPHONE_MODELS],
+        "behavior": "三件套不带 query；Device 必须是 iPhoneXX,X 具体机型；心跳 10 秒；Stopped 后约 0.8 秒断流。",
+    },
+    "hills": {
+        "platform": "android", "device_form": "PD",
+        "device_options": [{"name": item["name"], "code": item["hills"],
+                            "android": item["android"]} for item in ANDROID_DEVICE_MODELS],
+        "behavior": "三件套带完整 auth query，token 在 query；Device 只允许 PDxxxx；X500 全系只允许 Android 17，iQOO 10 只允许 15，其它常规 16/17，18 拒绝；Stopped 后约 0.8 秒断流。",
+    },
+    "yamby": {
+        "platform": "android", "device_form": "vivo-V",
+        "device_options": [{"name": item["name"], "code": item["yamby"],
+                            "android": item["android"]} for item in ANDROID_DEVICE_MODELS],
+        "behavior": "三件套不带 query；Device 只允许 vivo-VxxxxA；心跳 10 秒；Stopped 后约 0.8 秒断流。",
+    },
+    "capyplayer": {
+        "platform": "android", "device_form": "V",
+        "device_options": [{"name": item["name"], "code": item["capyplayer"],
+                            "android": item["android"]} for item in ANDROID_DEVICE_MODELS],
+        "behavior": "三件套不带 query；Device 只允许 VxxxxA；心跳 10 秒；Stopped 后约 0.8 秒断流。",
+    },
+    "lenna": {
+        "platform": "ios", "device_form": "iPhone",
+        "device_options": [{"name": "iPhone（通用）", "code": "iPhone"}],
+        "behavior": "三件套不带 query；心跳 10 秒；Stopped 后约 0.8 秒断流；需先登录。",
+    },
+}
+
+CLIENT_TEMPLATE_KEYS = {
+    "senplayer": "senplayer", "eplayerx": "eplayerx", "forward": "forward",
+    "rex": "rex", "rex-standard": "rex", "hills": "hills", "yamby": "yamby",
+    "capyplayer": "capyplayer", "lenna": "lenna",
+}
 WEB_CLIENTS = ("emby web", "emby theater", "emby for web", "web", "theater")
 
 # 拉流上限与观看时长都是「每个任务自己的事」，这里只留全局调度参数。
+CAP_PING_DEFAULT_WINDOWS = (
+    {"start": "12:00", "end": "14:00"},
+    {"start": "18:00", "end": "22:00"},
+)
+CAP_PING_PRE_SEC = 600          # 正式观看开始前 10 分钟额外发一次 Capabilities
+CAP_PING_KEEP_SEC = 7 * 86400   # 只保留最近 7 天的 Capabilities 记录
+
 DEFAULT_CONFIG = {
     "concurrency": 1,
     "retry_hours": 4,
@@ -77,6 +193,8 @@ DEFAULT_CONFIG = {
     "window_enabled": 0,            # 总时间范围开关：0 不限 / 1 只在时段内自动保号
     "window_start": "01:00",
     "window_end": "06:00",
+    "cap_global_enabled": 0,        # 全局开 App 时间段开关：1 时覆盖所有任务
+    "cap_global_windows": [dict(item) for item in CAP_PING_DEFAULT_WINDOWS],
     "default_profile": dict(BUILTIN_PROFILE),
 }
 ACCOUNT_DEFAULTS = {
@@ -113,12 +231,13 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     device_id TEXT NOT NULL DEFAULT '', template_key TEXT NOT NULL DEFAULT '',
     mode TEXT NOT NULL DEFAULT 'play', enabled INTEGER NOT NULL DEFAULT 1,
     interval_days REAL NOT NULL DEFAULT 3, stream_cap_mb INTEGER NOT NULL DEFAULT 400,
-    clean_userdata INTEGER NOT NULL DEFAULT 1, notify_mode TEXT NOT NULL DEFAULT 'all',
+    clean_userdata INTEGER NOT NULL DEFAULT 0, notify_mode TEXT NOT NULL DEFAULT 'all',
     duration_mode TEXT NOT NULL DEFAULT 'bytes', dur_min_sec INTEGER NOT NULL DEFAULT 180,
     dur_max_sec INTEGER NOT NULL DEFAULT 300, quota_days INTEGER NOT NULL DEFAULT 14,
     quota_minutes INTEGER NOT NULL DEFAULT 20,
+    cap_windows TEXT DEFAULT NULL,
     weak_net_mode TEXT NOT NULL DEFAULT 'on', seek_mode TEXT NOT NULL DEFAULT 'on',
-    ending_action TEXT NOT NULL DEFAULT 'clean',
+    ending_action TEXT NOT NULL DEFAULT 'keep',
     watch_mode TEXT NOT NULL DEFAULT 'latest',
     watch_series_id TEXT NOT NULL DEFAULT '',
     watch_series_name TEXT NOT NULL DEFAULT '',
@@ -126,7 +245,7 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     series_done_at INTEGER NOT NULL DEFAULT 0,
     series_done_name TEXT NOT NULL DEFAULT '',
     next_weak_net INTEGER NOT NULL DEFAULT 1, next_seek INTEGER NOT NULL DEFAULT 1,
-    next_ending_action TEXT NOT NULL DEFAULT 'clean',
+    next_ending_action TEXT NOT NULL DEFAULT 'keep',
     next_run_at INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0,
     fail_count INTEGER NOT NULL DEFAULT 0, circuit_until INTEGER NOT NULL DEFAULT 0,
     last_run_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '',
@@ -152,6 +271,18 @@ CREATE TABLE IF NOT EXISTS emby_runs (
     item TEXT NOT NULL DEFAULT '', play_sec INTEGER NOT NULL DEFAULT 0,
     bytes INTEGER NOT NULL DEFAULT 0, steps_json TEXT NOT NULL DEFAULT '[]',
     finished_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS emby_cap_pings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL,
+    day TEXT NOT NULL DEFAULT '',
+    window_key TEXT NOT NULL DEFAULT '',
+    scheduled_at INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER NOT NULL DEFAULT 0,
+    sent_at INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'waiting',
+    error TEXT NOT NULL DEFAULT '',
+    UNIQUE(account_id, day, window_key)
 );
 """
 
@@ -187,16 +318,19 @@ _ACCOUNT_DURATION_COLS = (
     ("quota_days", "INTEGER NOT NULL DEFAULT 14"),
     ("quota_minutes", "INTEGER NOT NULL DEFAULT 20"),
 )
+_ACCOUNT_CAP_COLS = (
+    ("cap_windows", "TEXT DEFAULT NULL"),
+)
 
 FEATURE_MODES = ("on", "random", "off")
 ENDING_ACTIONS = ("clean", "mark", "keep", "random")
 _ACCOUNT_TASK_OPTION_COLS = (
     ("weak_net_mode", "TEXT NOT NULL DEFAULT 'on'"),
     ("seek_mode", "TEXT NOT NULL DEFAULT 'on'"),
-    ("ending_action", "TEXT NOT NULL DEFAULT 'clean'"),
+    ("ending_action", "TEXT NOT NULL DEFAULT 'keep'"),
     ("next_weak_net", "INTEGER NOT NULL DEFAULT 1"),
     ("next_seek", "INTEGER NOT NULL DEFAULT 1"),
-    ("next_ending_action", "TEXT NOT NULL DEFAULT 'clean'"),
+    ("next_ending_action", "TEXT NOT NULL DEFAULT 'keep'"),
 )
 _ACCOUNT_WATCH_COLS = (
     ("watch_mode", "TEXT NOT NULL DEFAULT 'latest'"),
@@ -250,13 +384,13 @@ def task_options(account: dict, manual: bool = False) -> dict:
     weak_mode = normalize_feature_mode(account.get("weak_net_mode"))
     seek_mode = normalize_feature_mode(account.get("seek_mode"))
     watch_mode = normalize_watch_mode(account.get("watch_mode"))
-    ending_mode = normalize_ending_action(account.get("ending_action"))
+    ending_mode = normalize_ending_action(account.get("ending_action"), "keep")
     if watch_mode == "series" and ending_mode == "clean":
         ending_mode = "keep"
     if ending_mode == "random":
         ending = random.choice(ending_choices(watch_mode)) if manual else normalize_ending_action(
             account.get("next_ending_action"),
-            "keep" if watch_mode == "series" else "clean")
+            "keep")
         if ending not in ending_choices(watch_mode):
             ending = random.choice(ending_choices(watch_mode))
     else:
@@ -396,6 +530,18 @@ def _ensure_account_duration_cols(db) -> None:
         log.warning("观看时长字段迁移失败", exc_info=True)
 
 
+def _ensure_account_cap_cols(db) -> None:
+    """老库补列：NULL=默认 12-14/18-22，'[]'=该任务不发开 App 请求。"""
+    try:
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_accounts)").fetchall()}
+        for name, decl in _ACCOUNT_CAP_COLS:
+            if name not in have:
+                db.execute("ALTER TABLE emby_accounts ADD COLUMN %s %s" % (name, decl))
+        db.commit()
+    except Exception:
+        log.warning("开 App 时间段字段迁移失败", exc_info=True)
+
+
 def _migrate_per_task_config(db) -> None:
     """1.44.0 起拉流上限与观看时长只存在账号上：把老版本存在全局的值一次性灌到每个任务。"""
     try:
@@ -440,6 +586,7 @@ def init_schema(db) -> None:
     """建表 + 播种内置身份模板（幂等，不覆盖用户改过的自定义模板）"""
     db.executescript(SCHEMA_SQL)
     _ensure_account_duration_cols(db)
+    _ensure_account_cap_cols(db)
     _ensure_account_task_option_cols(db)
     _ensure_account_watch_cols(db)
     _ensure_account_icon_cols(db)
@@ -519,7 +666,57 @@ def redact(url: str) -> str:
 
 
 # ---------------------------------------------------------------- 身份层
-def validate_profile(client: str, version: str, device: str, ua: str, device_id: str) -> Tuple[bool, str]:
+def _identity_key(client: str, template_key: str = "") -> str:
+    key = str(template_key or "").strip()
+    if key in TEMPLATE_DEVICE_META:
+        return key
+    return CLIENT_TEMPLATE_KEYS.get(str(client or "").strip().lower(), "")
+
+
+def _ua_platform(ua: str) -> str:
+    lower = str(ua or "").lower()
+    if "android" in lower:
+        return "android"
+    if "iphone" in lower or "ipad" in lower or re.search(r"\bios\b", lower):
+        return "ios"
+    return ""
+
+
+def _device_platform(device: str) -> str:
+    value = str(device or "").strip()
+    if re.match(r"^iPhone(?:\d+,\d+)?$", value):
+        return "ios"
+    if re.match(r"^(?:PD\d{4}|V\d{4}[A-Z]?|vivo-V\d{4}[A-Z]?)$", value):
+        return "android"
+    return ""
+
+
+def _android_version(ua: str) -> str:
+    match = re.search(r"android\s*;?\s*(\d+)", str(ua or ""), re.I)
+    return match.group(1) if match else ""
+
+
+def hills_ua_for_device(version: str, device: str, fallback_ua: str = "") -> str:
+    """Hills 的 Android 版本跟着真机走；X500 固定 17，iQOO 10 固定 15。"""
+    android = HILLS_ANDROID_DEFAULT.get(str(device or "").strip()) \
+        or _android_version(fallback_ua) or "17"
+    return "Hills/%s (android; %s)" % (str(version or "1.11.0").strip(), android)
+
+
+def template_public_meta(key: str) -> dict:
+    meta = TEMPLATE_DEVICE_META.get(str(key or "").strip())
+    if not meta:
+        return {"platform": "", "device_form": "", "device_options": [], "behavior": ""}
+    return {
+        "platform": meta.get("platform", ""),
+        "device_form": meta.get("device_form", ""),
+        "device_options": [dict(item) for item in meta.get("device_options") or []],
+        "behavior": meta.get("behavior", ""),
+    }
+
+
+def validate_profile(client: str, version: str, device: str, ua: str, device_id: str,
+                     template_key: str = "") -> Tuple[bool, str]:
     """保存前校验身份自洽，避免 UA 是 SenPlayer、Client 却是 Emby Web 这种一眼假的组合"""
     client = (client or "").strip()
     version = (version or "").strip()
@@ -544,11 +741,50 @@ def validate_profile(client: str, version: str, device: str, ua: str, device_id:
         return False, "UA 应当以 Client 开头（如 %s/%s），否则身份不自洽" % (client, version)
     if "web" in ua.lower() and "web" not in client.lower():
         return False, "UA 不能用 Web 浏览器标识"
+
+    key = _identity_key(client, template_key)
+    meta = TEMPLATE_DEVICE_META.get(key)
+    platform = meta.get("platform", "") if meta else _ua_platform(ua)
+    device_platform = _device_platform(device)
+    if platform == "android" and device_platform == "ios":
+        return False, "Android UA 只能选 Android 设备，不能写 iPhone 代号"
+    if platform == "ios" and device_platform == "android":
+        return False, "iOS UA 只能选 iPhone 设备，不能写 Android 代号"
+
+    if meta:
+        form = meta.get("device_form", "")
+        if form == "iPhone" and device != "iPhone":
+            return False, "这个客户端只允许通用 Device=iPhone"
+        if form == "iPhoneXX,X" and not re.match(r"^iPhone\d+,\d+$", device):
+            return False, "Rex 的 Device 必须是 iPhoneXX,X 具体机型"
+        if form == "PD" and not re.match(r"^PD\d{4}$", device):
+            return False, "Hills 的 Device 必须是 PDxxxx"
+        if form == "V" and not re.match(r"^V\d{4}[A-Z]?$", device):
+            return False, "CapyPlayer 的 Device 必须是 VxxxxA"
+        if form == "vivo-V" and not re.match(r"^vivo-V\d{4}[A-Z]?$", device):
+            return False, "Yamby 的 Device 必须是 vivo-VxxxxA"
+
+    android_version = _android_version(ua)
+    if key == "hills":
+        if not android_version:
+            return False, "Hills 的 UA 必须写明 Android 版本，如 Hills/1.11.0 (android; 17)"
+        locked = HILLS_ANDROID_LOCK.get(device)
+        if locked and android_version != locked:
+            if device in ("PD2608", "PD2602", "PD2609"):
+                return False, "vivo X500 全系出厂 Android 17，不能降级到 %s" % android_version
+            if device == "PD2217":
+                return False, "iQOO 10 只允许 Android 15，不能写 %s" % android_version
+            return False, "该机型的 Hills Android 版本只允许 %s" % locked
+        if not locked and android_version not in HILLS_ANDROID_COMMON:
+            return False, "Hills 的 Android 版本只允许 16/17；X500 只能 17，iQOO 10 只能 15"
+    elif platform == "android" and android_version == "18":
+        return False, "Android 18 尚未发布，不能写入 UA"
+
     return True, ""
 
 
 def build_headers(profile: dict, token: str = "", user_id: str = "") -> dict:
-    """所有请求（登录/取片/播放/心跳/停止/清记录）统一走这里，禁止各处手拼。
+    """所有 API 请求（登录/取片/播放/心跳/停止/清记录）统一走这里。
 
     登录后按真实客户端补 X-Emby-Token，并把 Token / Emby UserId 放进
     X-Emby-Authorization；不再发送 x-emby-client/device 这类自定义头。
@@ -572,6 +808,35 @@ def build_headers(profile: dict, token: str = "", user_id: str = "") -> dict:
         "X-Emby-Authorization": "MediaBrowser " + ", ".join(auth),
         "User-Agent": profile["ua"],
         "Accept": "*/*",
+        "Accept-Language": "zh-CN,zh-Hans;q=0.9",
+    }
+    if token:
+        headers["X-Emby-Token"] = token
+    return headers
+
+
+def build_stream_headers(profile: dict, token: str = "", user_id: str = "") -> dict:
+    """真实 SenPlayer 取流头：UserId + Token，带 Icy-MetaData，不带 Accept-Language。"""
+    client = profile["client"]
+    version = profile["version"]
+    device = profile["device"]
+    device_id = profile["device_id"]
+    auth = []
+    if user_id:
+        auth.append('UserId="%s"' % user_id)
+    auth.extend([
+        'Client="%s"' % client,
+        'Device="%s"' % device,
+        'DeviceId="%s"' % device_id,
+        'Version="%s"' % version,
+    ])
+    if token:
+        auth.append('Token="%s"' % token)
+    headers = {
+        "X-Emby-Authorization": "MediaBrowser " + ", ".join(auth),
+        "User-Agent": profile["ua"],
+        "Accept": "*/*",
+        "Icy-MetaData": "1",
     }
     if token:
         headers["X-Emby-Token"] = token
@@ -597,6 +862,21 @@ def play_sec_by_runtime(runtime_ticks: int) -> int:
     t = (minutes - 15) / 45.0
     t = min(1.0, max(0.0, t))
     return int(round(90 + t * 300))
+
+
+def heartbeat_delay(index: int) -> float:
+    """模拟真实 SenPlayer 的心跳节奏：首跳有概率拖到 17~20 秒，后续轻微抖动。"""
+    base = float(HEARTBEAT_SEC)
+    if index == 0:
+        if random.random() < HB_FIRST_SLOW_P:
+            return base * random.uniform(*HB_FIRST_SLOW_RANGE)
+        return base * random.uniform(*HB_FIRST_NORMAL_RANGE)
+    return base * random.uniform(*HB_JITTER_RANGE)
+
+
+def should_drop_heartbeat(index: int, total: int) -> bool:
+    """偶发少发一拍；首尾不收，避免起播/收尾看起来不完整。"""
+    return 0 < index < max(1, total - 1) and random.random() < HB_DROP_P
 
 
 def build_plan(start_ticks: int, end_ticks: int, play_sec: int,
@@ -660,6 +940,33 @@ def cap_bytes(size_bytes: int, bit_rate: int, play_sec: int, cap_mb: int = 400) 
     if cap <= 0:
         return hard
     return min(cap, hard)
+
+
+def stream_rate_bytes(size_bytes: int, bit_rate: int, runtime_sec: int) -> float:
+    """每秒需要读多少字节；码率缺失时用文件大小/片长估算。"""
+    if bit_rate and bit_rate > 0:
+        return bit_rate / 8.0
+    if size_bytes and size_bytes > 0 and runtime_sec and runtime_sec > 0:
+        return float(size_bytes) / float(runtime_sec)
+    return 0.0
+
+
+def next_stream_bytes(pos_ticks: int, bytes_read: int, rate: float, cap: int,
+                      readahead_sec: int = STREAM_READAHEAD_SEC,
+                      segment_bytes: int = SEGMENT_MB * 1024 * 1024) -> int:
+    """按“当前位置 + 读前缓冲”算这一跳该补多少，避免一次把上限拉满。
+
+    真实播放器不会在起播后 20 秒内把整部片拉完；它保持一段缓冲，
+    随着播放位置推进持续补流。rate=0 时退回旧的分段行为。
+    """
+    cap = max(0, _as_int(cap))
+    bytes_read = max(0, _as_int(bytes_read))
+    if bytes_read >= cap:
+        return 0
+    if rate > 0:
+        target = int((max(0, pos_ticks) / 10000000.0 + max(0, readahead_sec)) * rate)
+        return max(0, min(segment_bytes, target - bytes_read, cap - bytes_read))
+    return max(0, min(segment_bytes, cap - bytes_read))
 
 
 def effective_cap_mb(account: dict) -> int:
@@ -750,6 +1057,93 @@ def normalize_hhmm(value, default="00:00") -> str:
     return "%02d:%02d" % (hour, minute)
 
 
+def cap_default_windows() -> list:
+    return [dict(item) for item in CAP_PING_DEFAULT_WINDOWS]
+
+
+def _parse_cap_window(item) -> Optional[dict]:
+    """接受 {start,end}、[start,end] 或 "HH:MM-HH:MM"；非法返回 None。"""
+    start = end = ""
+    if isinstance(item, dict):
+        start = item.get("start") or item.get("start_time") or ""
+        end = item.get("end") or item.get("end_time") or ""
+    elif isinstance(item, (list, tuple)) and len(item) >= 2:
+        start, end = item[0], item[1]
+    elif isinstance(item, str):
+        text = item.replace("–", "-").replace("—", "-").strip()
+        parts = re.split(r"\s*-\s*", text, maxsplit=1)
+        if len(parts) == 2:
+            start, end = parts
+    start = normalize_hhmm(start, "")
+    end = normalize_hhmm(end, "")
+    if not start or not end or start == end:
+        return None
+    return {"start": start, "end": end}
+
+
+def normalize_cap_windows(value, fallback=None, strict: bool = False) -> list:
+    """把任务/全局的 Capabilities 时间段规范成 [{start,end}]。
+
+    `None` 表示沿用 fallback（默认 12-14、18-22）；显式 `[]` 表示不发。
+    结束时间早于开始时间时按跨午夜处理，和总观看窗口一致。
+    """
+    default = cap_default_windows() if fallback is None else [dict(x) for x in fallback]
+    if value is None:
+        return default
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return default
+        try:
+            value = json.loads(text)
+        except ValueError:
+            value = [part for part in re.split(r"[,，;；\n]+", text) if part.strip()]
+    if not isinstance(value, list):
+        if strict:
+            raise ValueError("开 App 时间段需要是列表")
+        return default
+    if not value:
+        return []
+    out = []
+    for item in value:
+        window = _parse_cap_window(item)
+        if window is None:
+            if strict:
+                raise ValueError("时间段格式必须是 HH:MM-HH:MM，且开始和结束不能相同")
+            continue
+        out.append(window)
+    if strict and not out:
+        raise ValueError("至少保留一个有效时间段，或清空表示不发送")
+    return out if out else default
+
+
+def account_cap_windows(raw) -> list:
+    """读取任务自己的时间段；NULL/空串表示默认，[] 表示该任务不发送。"""
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return cap_default_windows()
+    return normalize_cap_windows(raw, fallback=[])
+
+
+def effective_cap_windows(cfg: dict, account: dict) -> list:
+    if _as_int((cfg or {}).get("cap_global_enabled"), 0):
+        return normalize_cap_windows((cfg or {}).get("cap_global_windows"),
+                                     fallback=cap_default_windows())
+    return account_cap_windows((account or {}).get("cap_windows"))
+
+
+def _cap_day(ts: int) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(int(ts)))
+
+
+def _cap_window_bounds(window: dict, day: str) -> Tuple[int, int]:
+    base = datetime.strptime(day, "%Y-%m-%d")
+    start = base.replace(hour=int(window["start"][:2]), minute=int(window["start"][3:5]))
+    end = base.replace(hour=int(window["end"][:2]), minute=int(window["end"][3:5]))
+    if end <= start:
+        end = end + timedelta(days=1)
+    return int(start.timestamp()), int(end.timestamp())
+
+
 def get_config(db) -> dict:
     cfg = dict(DEFAULT_CONFIG)
     try:
@@ -775,6 +1169,9 @@ def get_config(db) -> dict:
     cfg["window_enabled"] = 1 if _as_int(cfg.get("window_enabled"), 0) else 0
     cfg["window_start"] = normalize_hhmm(cfg.get("window_start"), "01:00")
     cfg["window_end"] = normalize_hhmm(cfg.get("window_end"), "06:00")
+    cfg["cap_global_enabled"] = 1 if _as_int(cfg.get("cap_global_enabled"), 0) else 0
+    cfg["cap_global_windows"] = normalize_cap_windows(
+        cfg.get("cap_global_windows"), fallback=cap_default_windows())
     return cfg
 
 
@@ -810,11 +1207,74 @@ def next_window_start(cfg: dict, ts: Optional[int] = None) -> int:
     return int(target.timestamp())
 
 
-def reschedule_outside_window(db, cfg: dict, ts: Optional[int] = None) -> int:
-    """把启用中、但下次排期落在时间范围外的账号移到下一次窗口开始。
+def _window_bounds_for_ts(cfg: dict, ts: int) -> tuple:
+    """返回 ts 所属观看窗口的 (开始, 结束) 时间戳，支持跨午夜。"""
+    start, end = _window_minutes(cfg or {})
+    dt = datetime.fromtimestamp(int(ts))
+    begin = dt.replace(hour=start // 60, minute=start % 60, second=0, microsecond=0)
+    finish = dt.replace(hour=end // 60, minute=end % 60, second=0, microsecond=0)
+    if finish <= begin:
+        finish += timedelta(days=1)
+    begin_ts, finish_ts = int(begin.timestamp()), int(finish.timestamp())
+    if int(ts) < begin_ts:
+        # 跨午夜窗口的凌晨部分属于前一天开始的窗口。
+        prev_begin = begin_ts - 86400
+        prev_finish = finish_ts - 86400
+        if prev_begin <= int(ts) < prev_finish:
+            return prev_begin, prev_finish
+    return begin_ts, finish_ts
 
-    只改自动排期，不碰正在执行/排队的任务。已到期的账号如果当前就在
-    窗口内，保持原值交给 tick 立即入队；否则推到下一次窗口开始。
+
+def random_window_time(cfg: dict, ts: int, not_before: Optional[int] = None) -> int:
+    """在 ts 所属窗口内随机取一个时刻，避免所有任务都落在窗口起点。"""
+    begin, finish = _window_bounds_for_ts(cfg, ts)
+    hi = finish - 1
+    lo = max(begin + 60, int(not_before or begin))
+    if lo >= hi:
+        # 窗口尾部空间不足时退到当前时刻附近，避免随机到已经过去的时刻。
+        lo = max(begin, min(int(not_before or begin), hi))
+    return random.randint(min(lo, hi), hi)
+
+
+def random_next_window_time(cfg: dict, ts: Optional[int] = None,
+                            not_before: Optional[int] = None) -> int:
+    """从 ts 之后的下一个观看窗口内随机取一个时刻。"""
+    begin = next_window_start(cfg, ts)
+    return random_window_time(cfg, begin + 1, max(begin, int(not_before or 0)))
+
+
+def _spread_start_aligned(db, cfg: dict, now: int) -> int:
+    """把已经卡在窗口起点的未来排期重新打散到窗口内。
+
+    旧逻辑把所有窗口外任务统一推到 window_start，导致面板上全部显示
+    01:00。这里只处理未到期的普通排期，重试排期不动。
+    """
+    changed = 0
+    rows = db.execute(
+        "SELECT id,next_run_at,retry_at FROM emby_accounts "
+        "WHERE enabled=1 AND next_run_at>? AND retry_at=0", (now,)
+    ).fetchall()
+    for row in rows:
+        next_at = int(row["next_run_at"] or 0)
+        if not in_watch_window(cfg, next_at):
+            continue
+        begin, _ = _window_bounds_for_ts(cfg, next_at)
+        if next_at - begin > 90:
+            continue
+        target = random_window_time(cfg, next_at, now + 60)
+        if target == next_at:
+            continue
+        db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=? AND enabled=1 "
+                   "AND retry_at=0", (target, row["id"]))
+        changed += 1
+    return changed
+
+
+def reschedule_outside_window(db, cfg: dict, ts: Optional[int] = None) -> int:
+    """把启用中、但下次排期落在时间范围外的账号移到下一次窗口内的随机时刻。
+
+    只改自动排期，不碰正在执行/排队的任务。失败重试由 retry_at 精确控制，
+    完全绕过这里，即使重试时刻落在窗口外也保持原样。
     返回实际更新的账号数。
     """
     if not _as_int((cfg or {}).get("window_enabled"), 0):
@@ -822,23 +1282,28 @@ def reschedule_outside_window(db, cfg: dict, ts: Optional[int] = None) -> int:
     now = int(ts if ts is not None else _now())
     changed = 0
     rows = db.execute(
-        "SELECT id,next_run_at FROM emby_accounts WHERE enabled=1 AND next_run_at>0"
+        "SELECT id,next_run_at,retry_at FROM emby_accounts "
+        "WHERE enabled=1 AND next_run_at>0"
     ).fetchall()
     for row in rows:
+        # 待重试任务按 retry_hours 精确排期，不受观看窗口影响。
+        if int(row["retry_at"] or 0):
+            continue
         next_at = int(row["next_run_at"] or 0)
         if next_at <= now:
             if in_watch_window(cfg, now):
                 continue
-            target = next_window_start(cfg, now)
+            target = random_next_window_time(cfg, now, now)
         else:
             if in_watch_window(cfg, next_at):
                 continue
-            target = next_window_start(cfg, next_at)
+            target = random_next_window_time(cfg, next_at)
         if target == next_at:
             continue
         db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=? AND enabled=1",
                    (target, row["id"]))
         changed += 1
+    changed += _spread_start_aligned(db, cfg, now)
     return changed
 
 
@@ -889,6 +1354,11 @@ def save_config(db, patch: dict) -> dict:
         cfg["window_end"] = normalize_hhmm(patch.get("window_end"), "06:00")
     if cfg.get("window_enabled") and cfg["window_start"] == cfg["window_end"]:
         raise ValueError("总时间范围的开始和结束不能相同")
+    if "cap_global_enabled" in patch:
+        cfg["cap_global_enabled"] = 1 if _as_int(patch.get("cap_global_enabled"), 0) else 0
+    if "cap_global_windows" in patch:
+        cfg["cap_global_windows"] = normalize_cap_windows(
+            patch.get("cap_global_windows"), fallback=cap_default_windows(), strict=True)
     if isinstance(patch.get("default_profile"), dict):
         p = patch["default_profile"]
         ok, msg = validate_profile(p.get("client", ""), p.get("version", ""),
@@ -912,7 +1382,12 @@ def save_config(db, patch: dict) -> dict:
 # ---------------------------------------------------------------- 模板
 def list_templates(db) -> List[dict]:
     rows = db.execute("SELECT * FROM emby_templates ORDER BY builtin DESC, name").fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for row in rows:
+        item = dict(row)
+        item.update(template_public_meta(item.get("key", "")))
+        out.append(item)
+    return out
 
 
 def save_template(db, payload: dict) -> dict:
@@ -924,7 +1399,7 @@ def save_template(db, payload: dict) -> dict:
     device = str(payload.get("device") or "").strip()
     ua = str(payload.get("ua") or "").strip()
     device_id = str(payload.get("device_id") or "").strip() or new_device_id()
-    ok, msg = validate_profile(client, version, device, ua, device_id)
+    ok, msg = validate_profile(client, version, device, ua, device_id, template_key=key)
     if not ok:
         raise ValueError(msg)
     db.execute("INSERT INTO emby_templates(key,name,client,version,device,ua,device_id,builtin) "
@@ -1001,7 +1476,7 @@ def list_accounts(db) -> List[dict]:
         data["cap_mb_effective"] = effective_cap_mb(data)
         data["weak_net_mode"] = normalize_feature_mode(data.get("weak_net_mode"))
         data["seek_mode"] = normalize_feature_mode(data.get("seek_mode"))
-        data["ending_action"] = normalize_ending_action(data.get("ending_action"))
+        data["ending_action"] = normalize_ending_action(data.get("ending_action"), "keep")
         data["watch_mode"] = normalize_watch_mode(data.get("watch_mode"))
         data["watch_series_id"] = str(data.get("watch_series_id") or "")[:120]
         data["watch_series_name"] = str(data.get("watch_series_name") or "")[:160]
@@ -1019,6 +1494,11 @@ def list_accounts(db) -> List[dict]:
             data["next_ending_action"] = "keep"
         data["quota"] = quota_progress(db, row["id"], dur["quota_days"], dur["quota_minutes"])
         data["quota"]["mode"] = dur["mode"]
+        raw_caps = data.get("cap_windows")
+        data["cap_windows"] = account_cap_windows(raw_caps)
+        data["cap_windows_custom"] = raw_caps is not None and str(raw_caps).strip() != ""
+        data["cap_windows_effective"] = effective_cap_windows(cfg, data)
+        data["cap_global_enabled"] = cfg.get("cap_global_enabled", 0)
         out.append(data)
     return out
 
@@ -1082,19 +1562,25 @@ def create_account(db, payload: dict) -> dict:
         raise ValueError("指定剧集模式需要先选择一部剧")
     weak_mode = normalize_feature_mode(payload.get("weak_net_mode"))
     seek_mode = normalize_feature_mode(payload.get("seek_mode"))
+    # 默认保留观看进度；只有显式传 clean_userdata=1/true 才默认清理。
     ending = normalize_ending_action(
         payload.get("ending_action"),
-        "clean" if payload.get("clean_userdata") not in (0, False, "0") else "keep")
+        "clean" if payload.get("clean_userdata") in (1, True, "1") else "keep")
     if watch_mode == "series" and ending == "clean":
         ending = "keep"
+    cap_windows_json = None
+    if "cap_windows" in payload and payload.get("cap_windows") is not None:
+        cap_windows_json = json.dumps(normalize_cap_windows(
+            payload.get("cap_windows"), fallback=cap_default_windows(), strict=True),
+            ensure_ascii=False)
     now = _now()
     cur = db.execute(
         "INSERT INTO emby_accounts(name,icon_url,base_url,username,password,api_key,user_id,access_token,"
         "client,device,version,ua,device_id,template_key,mode,enabled,interval_days,stream_cap_mb,"
         "clean_userdata,notify_mode,duration_mode,dur_min_sec,dur_max_sec,quota_days,quota_minutes,"
-        "weak_net_mode,seek_mode,ending_action,watch_mode,watch_series_id,watch_series_name,"
+        "cap_windows,weak_net_mode,seek_mode,ending_action,watch_mode,watch_series_id,watch_series_name,"
         "next_run_at,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (name, icon_url, base, str(payload.get("username") or "").strip()[:120],
          str(payload.get("password") or ""), str(payload.get("api_key") or "").strip()[:400],
          str(payload.get("user_id") or "").strip()[:120], "",
@@ -1103,7 +1589,7 @@ def create_account(db, payload: dict) -> dict:
          interval, cap_mb, 0 if ending in ("mark", "keep") else 1,
          payload.get("notify_mode") if payload.get("notify_mode") in ("all", "fail", "off") else "all",
          dur["duration_mode"], dur["dur_min_sec"], dur["dur_max_sec"],
-         dur["quota_days"], dur["quota_minutes"],
+         dur["quota_days"], dur["quota_minutes"], cap_windows_json,
          weak_mode, seek_mode, ending, watch_mode, watch_series_id, watch_series_name,
          now if payload.get("enabled") not in (0, False, "0") else 0, now),
     )
@@ -1123,7 +1609,12 @@ def _profile_from_payload(db, payload: dict, template_key: str, existing: dict =
         if not row:
             raise ValueError("身份模板不存在: %s" % template_key)
         client, version = row["client"], row["version"]
-        device, ua = row["device"], row["ua"]
+        # 模板锁 Client/Version/UA，Device 允许在模板内单独选；
+        # Hills 的 Android 版本必须跟着具体机型走，不能沿用模板默认值。
+        device = str(payload.get("device") or "").strip() or row["device"]
+        ua = row["ua"]
+        if str(template_key).strip().lower() == "hills":
+            ua = hills_ua_for_device(version, device, ua)
         # 设备号属于账号，不属于模板：优先显式提交值，其次保留当前账号，
         # 再退到模板值/随机值。避免每次编辑 Sen 模板都把 DeviceId 换掉。
         device_id = (str(payload.get("device_id") or "").strip()
@@ -1137,7 +1628,7 @@ def _profile_from_payload(db, payload: dict, template_key: str, existing: dict =
         ua = str(payload.get("ua") or cfg["ua"]).strip()
         device_id = (str(payload.get("device_id") or "").strip()
                      or str(existing.get("device_id") or "").strip() or new_device_id())
-    ok, msg = validate_profile(client, version, device, ua, device_id)
+    ok, msg = validate_profile(client, version, device, ua, device_id, template_key=template_key)
     if not ok:
         raise ValueError(msg)
     return {"client": client, "version": version, "device": device, "ua": ua, "device_id": device_id}
@@ -1200,6 +1691,11 @@ def update_account(db, account_id: int, payload: dict) -> dict:
     if any(k in payload for k in ("duration_mode", "dur_min_sec", "dur_max_sec",
                                   "quota_days", "quota_minutes")):
         changes.update(duration_columns(payload, dict(row)))
+    if "cap_windows" in payload:
+        raw_caps = payload.get("cap_windows")
+        changes["cap_windows"] = None if raw_caps is None else json.dumps(
+            normalize_cap_windows(raw_caps, fallback=cap_default_windows(), strict=True),
+            ensure_ascii=False)
     if "weak_net_mode" in payload:
         changes["weak_net_mode"] = normalize_feature_mode(payload.get("weak_net_mode"))
     if "seek_mode" in payload:
@@ -1250,6 +1746,7 @@ def update_account(db, account_id: int, payload: dict) -> dict:
 
 def delete_account(db, account_id: int) -> None:
     db.execute("DELETE FROM emby_jobs WHERE account_id=?", (account_id,))
+    db.execute("DELETE FROM emby_cap_pings WHERE account_id=?", (account_id,))
     db.execute("DELETE FROM emby_accounts WHERE id=?", (account_id,))
     db.commit()
 
@@ -1379,6 +1876,11 @@ def due_accounts(db) -> List[dict]:
             continue
         if row["circuit_until"] and now < row["circuit_until"]:
             continue
+        # 重试到点即视为到期，不受原 next_run_at 影响；重试时间由失败分支
+        # 按 retry_hours 精确写入，不能因为跨出观看窗口被再次推迟。
+        if row["retry_at"] and now >= row["retry_at"]:
+            due.append(dict(row))
+            continue
         next_at = row["next_run_at"] or 0
         if next_at and now >= next_at:
             due.append(dict(row))
@@ -1414,15 +1916,22 @@ async def tick(db, key: str, notify=None) -> None:
     if reschedule_outside_window(db, cfg):
         db.commit()
     if not in_watch_window(cfg):
-        # 范围外不启动自动任务；把到期的排期推到下一个窗口开始，避免每 20 秒空转。
-        start = next_window_start(cfg)
+        # 范围外不启动普通自动任务；把到期的普通排期推到下一个窗口内的
+        # 随机时刻。失败重试必须按 retry_hours 到点执行，即使不在范围内。
         now = _now()
         for account in due_accounts(db):
-            if account.get("retry_at") or account.get("circuit_until"):
+            if account.get("retry_at") and int(account["retry_at"]) <= now:
+                try:
+                    enqueue(db, account["id"], "auto")
+                except ValueError:
+                    pass
                 continue
+            if account.get("circuit_until"):
+                continue
+            target = random_next_window_time(cfg, now, now)
             db.execute("UPDATE emby_accounts SET next_run_at=? WHERE id=? AND enabled=1 "
-                       "AND (next_run_at=0 OR next_run_at<?)",
-                       (start, account["id"], now))
+                       "AND retry_at=0 AND (next_run_at=0 OR next_run_at<=?)",
+                       (target, account["id"], now))
         db.commit()
         await advance(db, key, notify)
         return
@@ -1432,6 +1941,147 @@ async def tick(db, key: str, notify=None) -> None:
         except ValueError:
             continue
     await advance(db, key, notify)
+
+
+def _ensure_cap_ping_rows(db, cfg: dict, now: int) -> None:
+    """给每个启用任务补齐当天/昨天的独立 Capabilities 计划。
+
+    每个时间段每天一行；时间段重叠或重复时也各自保留一行，按用户要求各发一次。
+    正式观看开始前 10 分钟额外一行，不替代日常时间段。
+    """
+    db.execute("DELETE FROM emby_cap_pings WHERE expires_at < ?", (now - CAP_PING_KEEP_SEC,))
+    today = _cap_day(now)
+    yesterday = _cap_day(now - 86400)
+    accounts = db.execute("SELECT * FROM emby_accounts WHERE enabled=1").fetchall()
+    for raw in accounts:
+        account = dict(raw)
+        wanted = set()
+        windows = effective_cap_windows(cfg, account)
+        for offset in (-1, 0):
+            day = _cap_day(now + offset * 86400)
+            for index, window in enumerate(windows):
+                start_ts, end_ts = _cap_window_bounds(window, day)
+                if end_ts <= now:
+                    continue
+                key = "w%d:%s-%s" % (index, window["start"], window["end"])
+                wanted.add((day, key))
+                row = db.execute(
+                    "SELECT * FROM emby_cap_pings WHERE account_id=? AND day=? AND window_key=?",
+                    (account["id"], day, key)).fetchone()
+                if row is None:
+                    scheduled = random.randint(max(now, start_ts), max(now, end_ts - 1))
+                    db.execute(
+                        "INSERT OR IGNORE INTO emby_cap_pings"
+                        "(account_id,day,window_key,scheduled_at,expires_at,status) "
+                        "VALUES(?,?,?,?,?,'waiting')",
+                        (account["id"], day, key, scheduled, end_ts))
+                elif row["expires_at"] != end_ts:
+                    db.execute("UPDATE emby_cap_pings SET expires_at=? WHERE id=?",
+                               (end_ts, row["id"]))
+        # 配置删改后，今天/昨天还没发的旧时间段不再执行。
+        for row in db.execute(
+                "SELECT id,day,window_key FROM emby_cap_pings "
+                "WHERE account_id=? AND status='waiting' AND day IN (?,?)",
+                (account["id"], yesterday, today)).fetchall():
+            if (row["day"], row["window_key"]) not in wanted:
+                db.execute("DELETE FROM emby_cap_pings WHERE id=?", (row["id"],))
+        # 排期前 10 分钟的额外请求：只认当前 next_run_at，排期变化后旧计划作废。
+        next_at = _as_int(account.get("next_run_at"))
+        pre_key = "pre:%d" % next_at if next_at > now else ""
+        if pre_key:
+            day = _cap_day(next_at)
+            scheduled = max(now, next_at - CAP_PING_PRE_SEC)
+            row = db.execute(
+                "SELECT * FROM emby_cap_pings WHERE account_id=? AND day=? AND window_key=?",
+                (account["id"], day, pre_key)).fetchone()
+            if row is None:
+                db.execute(
+                    "INSERT OR IGNORE INTO emby_cap_pings"
+                    "(account_id,day,window_key,scheduled_at,expires_at,status) "
+                    "VALUES(?,?,?,?,?,'waiting')",
+                    (account["id"], day, pre_key, scheduled, next_at))
+            elif row["expires_at"] != next_at or row["scheduled_at"] != scheduled:
+                db.execute("UPDATE emby_cap_pings SET scheduled_at=?, expires_at=? WHERE id=?",
+                           (scheduled, next_at, row["id"]))
+        db.execute("DELETE FROM emby_cap_pings WHERE account_id=? AND status='waiting' "
+                   "AND window_key LIKE 'pre:%' AND window_key!=?",
+                   (account["id"], pre_key))
+    db.commit()
+
+
+async def _report_capabilities_once(db, account: dict) -> Tuple[bool, str]:
+    """独立“打开 App”请求：只登录/复用 token 后发 Capabilities，不碰播放链路。"""
+    if httpx is None:
+        return False, "缺少 httpx 依赖"
+    base = str(account.get("base_url") or "").rstrip("/")
+    if not base:
+        return False, "未配置站点地址"
+    profile = profile_of(account)
+    headers = build_headers(profile)
+    token = str(account.get("api_key") or account.get("access_token") or "").strip()
+    user_id = str(account.get("user_id") or "").strip()
+    try:
+        proxy = watch_proxy_for(account)
+    except ValueError as error:
+        return False, str(error)
+    client_kwargs = {"timeout": httpx.Timeout(connect=10.0, read=30.0, write=15.0, pool=10.0),
+                     "follow_redirects": True, "trust_env": False}
+    if proxy:
+        client_kwargs["proxy"] = proxy
+    try:
+        async with httpx.AsyncClient(**client_kwargs) as client:
+            if token:
+                headers = build_headers(profile, token, user_id)
+            if not token:
+                if not account.get("username"):
+                    return False, "未配置 API Key 或账号密码"
+                token, user_id, login_ok, detail = await _login(client, base, headers, account)
+                if not login_ok:
+                    return False, detail
+                db.execute("UPDATE emby_accounts SET access_token=?, user_id=? WHERE id=?",
+                           (token, user_id, account["id"]))
+                db.commit()
+                headers = build_headers(profile, token, user_id)
+            ok = await _report_capabilities(client, base, headers, token)
+            if ok:
+                return True, ""
+            # token 失效时用账号密码补一次；API Key 用户不重复登录。
+            if account.get("password") and account.get("username"):
+                token, user_id, login_ok, detail = await _login(client, base, headers, account)
+                if not login_ok:
+                    return False, detail
+                db.execute("UPDATE emby_accounts SET access_token=?, user_id=? WHERE id=?",
+                           (token, user_id, account["id"]))
+                db.commit()
+                headers = build_headers(profile, token, user_id)
+                ok = await _report_capabilities(client, base, headers, token)
+            return (True, "") if ok else (False, "Capabilities 请求失败")
+    except Exception as error:
+        return False, type(error).__name__
+
+
+async def tick_capability_pings(db, key: str = "", notify=None) -> int:
+    """发送到期的独立 Capabilities 请求；不启动播放，不写观看历史。"""
+    cfg = get_config(db)
+    now = _now()
+    _ensure_cap_ping_rows(db, cfg, now)
+    rows = db.execute(
+        "SELECT * FROM emby_cap_pings WHERE status='waiting' AND scheduled_at<=? "
+        "AND expires_at>? ORDER BY scheduled_at,id LIMIT 20", (now, now)).fetchall()
+    sent = 0
+    for row in rows:
+        account = get_account(db, row["account_id"])
+        if not account or not _as_int(account.get("enabled")):
+            db.execute("UPDATE emby_cap_pings SET status='skipped',error=? WHERE id=?",
+                       ("任务未启用", row["id"]))
+            db.commit()
+            continue
+        ok, error = await _report_capabilities_once(db, account)
+        db.execute("UPDATE emby_cap_pings SET status=?,sent_at=?,error=? WHERE id=?",
+                   ("sent" if ok else "failed", now, str(error or "")[:300], row["id"]))
+        db.commit()
+        sent += 1
+    return sent
 
 
 async def advance(db, key: str, notify=None) -> None:
@@ -1447,9 +2097,14 @@ async def advance(db, key: str, notify=None) -> None:
                 return
             busy = {r["account_id"] for r in running}
             if not in_watch_window(cfg):
-                # 总时间范围外只允许用户手动点「立即观看 / 只测连通」，自动任务继续排队。
-                selected = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' "
-                                      "AND kind!='auto' ORDER BY priority DESC, id").fetchall()
+                # 总时间范围外只允许用户手动点「立即观看 / 只测连通」，
+                # 以及已经到点的失败重试；普通自动任务继续排队。
+                now = _now()
+                selected = db.execute(
+                    "SELECT j.* FROM emby_jobs j WHERE j.status='waiting' AND ("
+                    "j.kind!='auto' OR EXISTS(SELECT 1 FROM emby_accounts a "
+                    "WHERE a.id=j.account_id AND a.retry_at>0 AND a.retry_at<=?)) "
+                    "ORDER BY j.priority DESC, j.id", (now,)).fetchall()
             else:
                 selected = db.execute("SELECT * FROM emby_jobs WHERE status='waiting' "
                                       "ORDER BY priority DESC, id").fetchall()
@@ -1605,7 +2260,7 @@ def _finish(db, key: str, account: dict, job_id: int, result: dict, cfg: dict,
                        "retry_at=?, fail_count=?, circuit_until=?, next_run_at=? WHERE id=?",
                        (now, "circuit_open" if circuit_until else "fail", detail[:300],
                         retry_at, fail_count, circuit_until,
-                        circuit_until or account.get("next_run_at") or 0, account["id"]))
+                        circuit_until or retry_at, account["id"]))
     db.execute("DELETE FROM emby_jobs WHERE id=?", (job_id,))
     if "watch_next_episode_label" in result:
         db.execute("UPDATE emby_accounts SET watch_next_episode_label=? WHERE id=?",
@@ -1831,6 +2486,9 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
         if not user_id:
             return {"ok": False, "msg": "未能获取观看账号 UserId（权限不足或接口异常）",
                     "steps": steps, "reason": "auth_failed"}
+
+        # Capabilities 已改为独立的“打开 App”请求（tick_capability_pings），
+        # 正式伪装播放不再在 PlaybackInfo 前夹带该请求。
 
         # 3~8) 观看：单部（流量 / 时长范围）或连续多部凑够累计时长（quota）
         dur = account_duration(account)
@@ -2129,20 +2787,25 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             ms_id = ""
             container = ""
             gate_bytes, gate_path = 0, ""
+            gate_rate = 0.0
+            live_stream = None
             attempts = []
-            gate_limit = min(8 * 1024 * 1024, cap_total)
             for index, candidate in enumerate(candidates, 1):
                 candidate_id = str(candidate.get("media_source_id") or "")
                 candidate_container = candidate.get("container") or ""
                 candidate_name = candidate.get("name") or ("媒体源 %d" % index)
-                got, status, path = await _pull(
-                    client, base, headers, token, state["item_id"],
-                    candidate_id or state["item_id"], 0, gate_limit, candidate_container,
-                    play_session_id=play_session, device_id=profile["device_id"])
-                if got > 0:
+                candidate_rate = stream_rate_bytes(
+                    _as_int(candidate.get("size")), _as_int(candidate.get("bitrate")), runtime_sec)
+                live, status, path = await _open_live_stream(
+                    client, base, token, user_id, profile, state["item_id"],
+                    candidate_id or state["item_id"], candidate_container,
+                    play_session_id=play_session, limit=cap_total, rate=candidate_rate)
+                if live is not None:
                     selected = candidate
                     ms_id, container = candidate_id, candidate_container
-                    gate_bytes, gate_path = got, path
+                    gate_bytes, gate_path = live.bytes, path
+                    gate_rate = candidate_rate
+                    live_stream = live
                     break
                 attempts.append("%s（HTTP %s）" % (candidate_name, status or "无响应"))
                 if index < len(candidates):
@@ -2193,11 +2856,30 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             plan, plan_meta = build_plan(start_ticks, end_ticks, play_sec,
                                          weak_net=bool(options["weak_net"]),
                                          seek=bool(options["seek"]))
+            # MKV 的索引在文件尾部。真实 SenPlayer 不单独探尾部；其它客户端保留旧逻辑。
+            is_sen_player = str(profile.get("client") or "").lower() == "senplayer"
+            if not is_sen_player and size_bytes > 0 and "mkv" in str(container or "").lower():
+                tail_size = min(256 * 1024, size_bytes)
+                try:
+                    await _pull(
+                        client, base, headers, token, state["item_id"],
+                        ms_id or state["item_id"], max(0, size_bytes - tail_size), tail_size,
+                        container, gate_path, play_session_id=play_session,
+                        device_id=profile["device_id"])
+                except Exception:
+                    pass
             state.update(play_sec=play_sec, start_ticks=start_ticks, end_ticks=end_ticks,
                          media_source_id=ms_id, play_session_id=play_session,
                          play_method="DirectPlay" if "/original." in gate_path else "DirectStream",
                          cap=cap_bytes(size_bytes, bit_rate, play_sec, cap_mb),
-                         bytes=gate_bytes, stream_path=gate_path)
+                         bytes=gate_bytes, stream_path=gate_path,
+                         stream_rate=gate_rate or stream_rate_bytes(size_bytes, bit_rate, runtime_sec),
+                         audio_stream_index=_as_int(selected.get("audio_stream_index"), -1),
+                         subtitle_stream_index=_as_int(selected.get("subtitle_stream_index"), -1))
+            if live_stream is not None:
+                # 首段校验时连接已经打开并可能读过一点；从这一刻起按本次流量上限收口，
+                # 仍然保持同一条连接，不再断开重开 Range。
+                live_stream.limit = min(live_stream.limit, state["cap"])
             step("正在获取播放地址", True, "%s · 从 %s 开始播放（本次看 %ss）" % (
                 selected.get("name") or "默认媒体源", fmt_pos(start_ticks), play_sec))
 
@@ -2213,8 +2895,7 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             start_ok = False
             try:
                 r = await _json_call(client, "POST",
-                                     _with_key(base + "/emby/Sessions/Playing?" + SESSION_PLAYING_QUERY,
-                                               token),
+                                     session_url(base, "/emby/Sessions/Playing", profile, token, user_id),
                                      dict(headers, **{"Content-Type": "application/json"}), body)
                 start_ok = r["status"] in (200, 204)
                 step("开始观看", start_ok, "《%s》 · 从 %s 起播" % (
@@ -2222,6 +2903,8 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
             except Exception as error:
                 step("开始观看", False, type(error).__name__)
             if not start_ok:
+                if live_stream is not None:
+                    await live_stream.stop()
                 return {"ok": False, "msg": "播放会话建立失败", "reason": "session_failed",
                         "play_sec": 0, "bytes": state["bytes"], "item": state["item"]}
 
@@ -2232,82 +2915,109 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 steps.append({"name": "拖动进度条", "ok": True,
                               "detail": "第 %d 跳快进了 %ss" % (seek["tick"], seek["jump"])})
 
-            # 7) 心跳 + 持续拉流
+            # 7) 心跳 + 单条长连接持续取流
             hb_ok = 0
             hb_fail = 0
+            hb_skipped = 0
+            watched_steps = 0
             stream_warned = False
             stream_limited = False
             cancelled = False
+            last_bytes = state["bytes"]
             buffer_ticks = _as_int(plan_meta.get("buffer_ticks"))
             seek_ticks = {int(s.get("tick") or 0): int(s.get("jump") or 0)
                           for s in (plan_meta.get("seeks") or [])}
+
             for index, pos in enumerate(plan):
-                await asyncio.sleep(HEARTBEAT_SEC)
+                beat_delay = heartbeat_delay(index)
+                await asyncio.sleep(beat_delay)
                 if job_id and _job_cancelled(db, job_id):
                     cancelled = True
                     break
+                watched_steps = index + 1
                 label = "正常观看中"
                 stall = False
                 if index < buffer_ticks:
                     label = "起播缓冲中，网络有点慢"
                 elif index + 1 in seek_ticks:
                     label = "拖动进度条 +%ss" % seek_ticks[index + 1]
-                if not stream_limited and state["bytes"] < state["cap"]:
-                    seg = min(SEGMENT_MB * 1024 * 1024, state["cap"] - state["bytes"])
-                    got, status, used = await _pull(
-                        client, base, headers, token, state["item_id"], ms_id or state["item_id"],
-                        state["bytes"], seg, container,
-                        state.get("stream_path") or "",
-                        play_session_id=state.get("play_session_id") or "",
-                        device_id=profile["device_id"])
-                    if used:
-                        state["stream_path"] = used
-                    if got > 0:
-                        state["bytes"] += got
-                    elif not stream_warned:
-                        stream_warned = True
-                        stall = True
-                        steps.append({"name": "网络卡顿", "ok": True,
-                                      "detail": "拉流中断（HTTP %s），缓冲一下再继续" % status})
-                    elif options["weak_net"] and index > 2 and random.random() < 0.15:
-                        stall = True
-                        steps.append({"name": "网络卡顿", "ok": True, "detail": "网络抖动，缓冲一下"})
-                    if state["bytes"] >= state["cap"]:
-                        stream_limited = True
-                        steps.append({"name": "拉流达上限", "ok": True,
-                                      "detail": "已拉 %.1fMB，停止拉流，心跳继续"
-                                                % (state["bytes"] / 1048576.0)})
+                current_bytes = live_stream.bytes if live_stream is not None else last_bytes
+                got_now = max(0, current_bytes - last_bytes)
+                state["bytes"] = current_bytes
+                last_bytes = current_bytes
+                stream_status = 0
+                if live_stream is not None and live_stream.error and not stream_warned:
+                    stream_warned = True
+                    stream_status = live_stream.error
+                if got_now <= 0 and stream_status not in (0, -1):
+                    stall = True
+                    steps.append({"name": "网络卡顿", "ok": True,
+                                  "detail": "拉流中断（%s），缓冲一下再继续" % stream_status})
+                elif got_now <= 0 and options["weak_net"] \
+                        and index > 2 and random.random() < 0.15:
+                    stall = True
+                    steps.append({"name": "网络卡顿", "ok": True, "detail": "网络抖动，缓冲一下"})
+                if state["bytes"] >= state["cap"] and not stream_limited:
+                    stream_limited = True
+                    steps.append({"name": "拉流达上限", "ok": True,
+                                  "detail": "已拉 %.1fMB，停止拉流，心跳继续"
+                                            % (state["bytes"] / 1048576.0)})
                 if stall and index < len(plan) - 1:
                     label = "网络卡顿，正在缓冲…"
                     await asyncio.sleep(random.uniform(*STALL_RANGE))
-                try:
-                    r = await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing/Progress", token),
-                                         dict(headers, **{"Content-Type": "application/json"}),
-                                         _session_body(state, user_id, profile, pos))
-                    if r["status"] in (200, 204):
-                        hb_ok += 1
-                    else:
+                # 真实播放器首跳可能明显晚于起播；弱网起播按 45% 速度折算，
+                # 且不超过下一拍，避免第二拍位置回退。
+                beat_pos = pos
+                if index == 0:
+                    speed = 0.45 if buffer_ticks else 1.0
+                    beat_pos = int(state["start_ticks"]) + int(round(beat_delay * 10000000 * speed))
+                    beat_pos = min(int(state["end_ticks"]), beat_pos)
+                    if len(plan) > 1:
+                        beat_pos = min(beat_pos, int(plan[1]) - 10000000)
+                    beat_pos = max(int(state["start_ticks"]), beat_pos)
+                if hb_skipped < HB_DROP_MAX and should_drop_heartbeat(index, len(plan)):
+                    hb_skipped += 1
+                else:
+                    try:
+                        r = await _json_call(client, "POST",
+                                             session_url(base, "/emby/Sessions/Playing/Progress",
+                                                         profile, token, user_id),
+                                             dict(headers, **{"Content-Type": "application/json"}),
+                                             _session_body(state, user_id, profile, beat_pos))
+                        if r["status"] in (200, 204):
+                            hb_ok += 1
+                        else:
+                            hb_fail += 1
+                    except Exception:
                         hb_fail += 1
-                except Exception:
-                    hb_fail += 1
-                elapsed = (index + 1) * HEARTBEAT_SEC
+                elapsed = watched_steps * HEARTBEAT_SEC
                 watched_total = _as_int(state.get("task_watched_before")) + elapsed
                 _update_job(db, job_id, steps=steps, elapsed=elapsed, bytes_read=state["bytes"])
                 _set_live(key,
                           current="%s · 《%s》 %s%s" % (
-                              label, state["item"], fmt_pos(pos),
+                              label, state["item"], fmt_pos(beat_pos),
                               " · 已拉流 %.1fMB" % (state["bytes"] / 1048576.0) if state["bytes"] else ""),
                           steps=list(steps), progress=task_progress(watched_total, state.get("task_total_sec")),
                           item=state["item"], bytes=state["bytes"], watched_sec=watched_total)
+            disconnect = None
+            if live_stream is not None:
+                state["bytes"] = live_stream.bytes
+
+                async def _disconnect_stream():
+                    await live_stream.stop()
+                    state["bytes"] = live_stream.bytes
+
+                disconnect = _disconnect_stream
             step("本次观看结束", hb_ok > 0,
-                 "已看 %ss（心跳 %d/%d）%s" % (play_sec, hb_ok, len(plan),
-                                           "，中途被取消" if cancelled else ""))
+                 "已看 %ss（心跳 %d/%d，丢拍 %d）%s" % (
+                     play_sec, hb_ok, max(0, watched_steps - hb_skipped), hb_skipped,
+                     "，中途被取消" if cancelled else ""))
             state["task_watched_before"] = _as_int(state.get("task_watched_before")) \
-                + min(play_sec, hb_ok * HEARTBEAT_SEC)
+                + min(play_sec, watched_steps * HEARTBEAT_SEC)
 
             # 8) 停止 + 结尾操作（取消/异常也走这里；清理/标记/保留由任务配置决定）
             await _stop(client, base, headers, token, state, user_id, profile,
-                        step, cancelled, options["ending"])
+                        step, cancelled, options["ending"], disconnect=disconnect)
 
             if cancelled:
                 return {"ok": False, "msg": "任务已被取消（会话已收尾）", "reason": "cancelled",
@@ -2439,6 +3149,35 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 "watch_next_episode_label": next_label}
 
 
+def _hills_session_query(profile: dict, token: str, user_id: str) -> str:
+    auth = build_headers(profile, token, user_id).get("X-Emby-Authorization", "")
+    params = {
+        "reqformat": "json",
+        "UserId": user_id,
+        "X-Emby-Authorization": auth,
+        "X-Emby-Client": profile.get("client") or "",
+        "X-Emby-Device-Name": profile.get("device") or "",
+        "X-Emby-Device-Id": profile.get("device_id") or "",
+        "X-Emby-Client-Version": profile.get("version") or "",
+        "X-Emby-Language": "zh-cn",
+        "X-Emby-Token": token,
+    }
+    return urlencode(params)
+
+
+def session_url(base: str, path: str, profile: dict, token: str = "", user_id: str = "") -> str:
+    """真实客户端的三件套 query 各自不同，不能统一成 SenPlayer。"""
+    client = str(profile.get("client") or "").strip().lower()
+    if client == "senplayer":
+        query = SESSION_PLAYING_QUERY
+    elif client == "hills":
+        query = _hills_session_query(profile, token, user_id)
+    else:
+        # Rex / Lenna / EPlayerX / CapyPlayer / Yamby / Forward 都不带 query。
+        query = ""
+    return base + path + (("?" + query) if query else "")
+
+
 def _session_body(state: dict, user_id: str, profile: dict, pos_ticks: int) -> dict:
     return {
         "ItemId": state["item_id"],
@@ -2454,15 +3193,22 @@ def _session_body(state: dict, user_id: str, profile: dict, pos_ticks: int) -> d
         "QueueableMediaTypes": ["Video"],
         "PositionTicks": pos_ticks,
         "PlaybackPositionTicks": pos_ticks,
+        "PlaybackStartTimeTicks": _as_int(state.get("start_ticks")),
+        "AudioStreamIndex": _as_int(state.get("audio_stream_index"), -1),
+        "SubtitleStreamIndex": _as_int(state.get("subtitle_stream_index"), -1),
+        "VolumeLevel": 100,
+        "IsMuted": False,
+        "RepeatMode": "RepeatNone",
     }
 
 
 async def _stop(client, base: str, headers: dict, token: str, state: dict, user_id: str,
-                profile: dict, step, cancelled: bool, ending: str = "clean") -> None:
+                profile: dict, step, cancelled: bool, ending: str = "clean",
+                disconnect=None) -> None:
     """停止播放后按结尾操作收尾：清理进度 / 标记看完 / 保留进度。
 
     三条路径都复用 build_headers(profile) 生成的同一套 UA / Client / Device / DeviceId，
-    不在这里另拼请求头。
+    不在这里另拼请求头。真实 SenPlayer 先发 Stopped，连接还会停留一小会儿再断。
     """
     ending = normalize_ending_action(ending)
     if ending == "random":
@@ -2471,13 +3217,21 @@ async def _stop(client, base: str, headers: dict, token: str, state: dict, user_
         ending = "keep"
         step("指定剧集不清理进度", True, "已按保留进度处理，下一次才能接着看")
     try:
-        r = await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing/Stopped", token),
+        r = await _json_call(client, "POST",
+                             session_url(base, "/emby/Sessions/Playing/Stopped",
+                                         profile, token, user_id),
                              dict(headers, **{"Content-Type": "application/json"}),
                              _session_body(state, user_id, profile, state["end_ticks"]))
         step("正在退出播放", r["status"] in (200, 204),
              "Stopped → %s%s" % (r["status"], "（任务取消）" if cancelled else ""))
     except Exception as error:
         step("正在退出播放", False, type(error).__name__)
+    if disconnect is not None:
+        await asyncio.sleep(STOP_DISCONNECT_DELAY_SEC)
+        try:
+            await disconnect()
+        except Exception:
+            pass
     if ending == "keep":
         step("保留观看进度", True, "已停止播放，保留当前续播位置（未修改 UserData）")
         return
@@ -2536,7 +3290,9 @@ async def _abort_job(db, job_row, note: str) -> None:
                 if not token:
                     return
                 headers = build_headers(profile, token, str(account.get("user_id") or ""))
-            await _json_call(client, "POST", _with_key(base + "/emby/Sessions/Playing/Stopped", token),
+            await _json_call(client, "POST",
+                             session_url(base, "/emby/Sessions/Playing/Stopped",
+                                         profile, token, str(account.get("user_id") or "")),
                              dict(headers, **{"Content-Type": "application/json"}), body)
             # 自愈只补 Stopped；保留进度 / 标记看完不在异常恢复里擅自改 UserData
             if normalize_ending_action(account.get("ending_action")) == "clean" \
@@ -2607,10 +3363,15 @@ async def startup_recover(db, key: str, notify=None) -> int:
 
 # ---------------------------------------------------------------- HTTP 细节
 def _with_key(url: str, token: str) -> str:
+    """把真实客户端会带的两种 token 形态都补到查询串。
+
+    Rex / SenPlayer 的取流和 API 请求里同时出现 api_key 与 X-Emby-Token；
+    请求头仍由 build_headers() 负责，不再靠 query 单独认证。
+    """
     if not token:
         return url
     sep = "&" if "?" in url else "?"
-    return url + sep + "api_key=" + token
+    return url + sep + "api_key=" + quote(token, safe="") + "&X-Emby-Token=" + quote(token, safe="")
 
 
 async def _json_call(client, method: str, url: str, headers: dict, payload=None) -> dict:
@@ -2640,6 +3401,39 @@ async def _login(client, base: str, headers: dict, account: dict) -> Tuple[str, 
         return "", "", False, "AuthenticateByName → %s（账号密码错误或站点拒绝）" % r["status"]
     except Exception as error:
         return "", "", False, "登录异常: %s" % type(error).__name__
+
+
+# 真实客户端登录后会同步一次能力，服务端会话列表里才不是 PlayableMediaTypes=[]。
+CAPABILITIES_COMMANDS = (
+    "Play", "Pause", "Unpause", "Stop", "Seek", "MoveUp", "MoveDown", "MoveLeft",
+    "MoveRight", "PageUp", "PageDown", "PreviousTrack", "NextTrack", "Select", "Back",
+    "ToggleContextMenu", "ToggleOsd", "ToggleOsdMenu", "VolumeUp", "VolumeDown",
+    "Mute", "Unmute", "ToggleMute", "SetVolume", "SetAudioStreamIndex",
+    "SetSubtitleStreamIndex", "SetRepeatMode", "SetShuffleQueue", "PlayMediaSource",
+    "PlayTrailers", "PlayState", "DisplayMessage", "SetMaxStreamingBitrate",
+    "SetPlaybackOrder",
+)
+
+
+async def _report_capabilities(client, base: str, headers: dict, token: str) -> bool:
+    """按真实播放器上报可播放类型和遥控命令；失败不阻断观看。"""
+    if not token:
+        return False
+    body = {
+        "PlayableMediaTypes": ["Audio", "Video"],
+        "SupportedCommands": list(CAPABILITIES_COMMANDS),
+        "SupportsMediaControl": True,
+        "SupportsPersistentIdentifier": True,
+        "SupportsContentUploading": False,
+        "SupportsSync": False,
+    }
+    try:
+        r = await _json_call(
+            client, "POST", base + "/emby/Sessions/Capabilities/Full",
+            dict(headers, **{"Content-Type": "application/json"}), body)
+        return r["status"] in (200, 204)
+    except Exception:
+        return False
 
 
 async def search_items(db, account: dict, query: str, limit: int = 20) -> dict:
@@ -3203,21 +3997,79 @@ async def _pick_item(client, base: str, headers: dict, token: str, user_id: str,
         return None
 
 
+def _device_profile(profile: dict) -> dict:
+    """客户端能力声明；没有它 PlaybackInfo 只能拿到一条“裸”媒体源。
+
+    这里只声明容器/编解码和 HLS 兜底，不声明任何服务端不存在的硬解能力。
+    """
+    return {
+        "Name": profile.get("client") or "SenPlayer",
+        "MaxStreamingBitrate": 500000000,
+        "MaxStaticBitrate": 500000000,
+        "MusicStreamingTranscodingBitrate": 384000,
+        "DirectPlayProfiles": [{
+            "Container": "mkv,mp4,mov,m4v,webm,ts,avi",
+            "VideoCodec": "h264,hevc,vp9,av1,mpeg4",
+            "AudioCodec": "aac,ac3,eac3,dts,truehd,flac,mp3,opus,vorbis",
+            "Type": "Video",
+        }],
+        "TranscodingProfiles": [{
+            "Container": "ts",
+            "Type": "Video",
+            "VideoCodec": "h264",
+            "AudioCodec": "aac",
+            "Protocol": "hls",
+            "Context": "Streaming",
+            "MaxAudioChannels": "6",
+            "MinSegments": 1,
+            "BreakOnNonKeyFrames": True,
+        }],
+        "SubtitleProfiles": [
+            {"Format": "srt", "Method": "External"},
+            {"Format": "ass", "Method": "External"},
+            {"Format": "pgssub", "Method": "Embed"},
+            {"Format": "dvdsub", "Method": "Embed"},
+        ],
+        "CodecProfiles": [],
+        "ContainerProfiles": [],
+        "ResponseProfiles": [],
+    }
+
+
+def _stream_default_index(streams: list, stream_type: str, fallback: int) -> int:
+    """优先取 IsDefault 的轨道，没有就取第一条同类型轨道。"""
+    first = None
+    for stream in streams or []:
+        if not isinstance(stream, dict):
+            continue
+        if str(stream.get("Type") or "").lower() != stream_type.lower():
+            continue
+        index = _as_int(stream.get("Index"), -1)
+        if first is None:
+            first = index
+        if stream.get("IsDefault"):
+            return index
+    return first if first is not None else fallback
+
+
 async def _playback_info(client, base: str, headers: dict, token: str, user_id: str,
                          item_id: str, profile: dict,
-                         media_source_id: str = "") -> Optional[dict]:
+                         media_source_id: str = "",
+                         is_playback: bool = False) -> Optional[dict]:
     payload = {"UserId": user_id, "DeviceId": profile["device_id"], "MediaSources": [],
-               "AutoOpenLiveStream": False, "IsPlayback": False,
-               "MaxStreamingBitrate": 500000000, "StartTimeTicks": 0}
+               "AutoOpenLiveStream": False, "IsPlayback": bool(is_playback),
+               "MaxStreamingBitrate": 500000000, "StartTimeTicks": 0,
+               "DeviceProfile": _device_profile(profile),
+               "EnableDirectPlay": True, "EnableDirectStream": True,
+               "EnableTranscoding": True}
     if media_source_id:
         payload["MediaSourceId"] = media_source_id
+    # 真实 SenPlayer 的 PlaybackInfo query 只有这四个参数；认证走 header，
+    # 不在这里重复带 token，也不带 DeviceId / 码率 / StartTimeTicks / reqformat。
     params = {
         "UserId": user_id,
-        "MaxStreamingBitrate": "500000000",
-        "StartTimeTicks": "0",
+        "IsPlayback": "true" if is_playback else "false",
         "AutoOpenLiveStream": "false",
-        "IsPlayback": "false",
-        "reqformat": "json",
     }
     if media_source_id:
         params["MediaSourceId"] = media_source_id
@@ -3225,8 +4077,7 @@ async def _playback_info(client, base: str, headers: dict, token: str, user_id: 
     try:
         r = await _json_call(
             client, "POST",
-            _with_key(base + "/emby/Items/%s/PlaybackInfo?%s"
-                      % (item_id, urlencode(params)), token),
+            base + "/emby/Items/%s/PlaybackInfo?%s" % (item_id, urlencode(params)),
             dict(headers, **{"Content-Type": "application/json"}), payload)
         data = r.get("data")
     except Exception:
@@ -3235,18 +4086,15 @@ async def _playback_info(client, base: str, headers: dict, token: str, user_id: 
         try:
             query = {
                 "UserId": user_id,
-                "MaxStreamingBitrate": "500000000",
-                "StartTimeTicks": "0",
+                "IsPlayback": "true" if is_playback else "false",
                 "AutoOpenLiveStream": "false",
-                "IsPlayback": "false",
-                "reqformat": "json",
             }
             if media_source_id:
                 query["MediaSourceId"] = media_source_id
             r = await _json_call(
                 client, "GET",
-                _with_key(base + "/emby/Items/%s/PlaybackInfo?%s"
-                          % (item_id, urlencode(query)), token), headers)
+                base + "/emby/Items/%s/PlaybackInfo?%s" % (item_id, urlencode(query)),
+                headers)
             data = r.get("data")
         except Exception:
             data = None
@@ -3257,18 +4105,29 @@ async def _playback_info(client, base: str, headers: dict, token: str, user_id: 
     for raw in raw_sources:
         if not isinstance(raw, dict):
             continue
+        streams = raw.get("MediaStreams") or []
         bit_rate = 0
-        for stream in (raw.get("MediaStreams") or []):
+        for stream in streams:
             if str(stream.get("Type") or "").lower() == "video":
                 bit_rate = _as_int(stream.get("BitRate")) or bit_rate
                 break
         if not bit_rate:
             bit_rate = _as_int(raw.get("Bitrate"))
+        audio_index = raw.get("DefaultAudioStreamIndex")
+        if audio_index is None:
+            audio_index = _stream_default_index(streams, "Audio", -1)
+        subtitle_index = raw.get("DefaultSubtitleStreamIndex")
+        if subtitle_index is None:
+            subtitle_index = _stream_default_index(streams, "Subtitle", -1)
         sources.append({"media_source_id": str(raw.get("Id") or ""),
                         "name": str(raw.get("Name") or ""),
                         "container": str(raw.get("Container") or ""),
                         "size": _as_int(raw.get("Size")),
-                        "bitrate": bit_rate})
+                        "bitrate": bit_rate,
+                        "audio_stream_index": _as_int(audio_index, -1),
+                        "subtitle_stream_index": _as_int(subtitle_index, -1),
+                        "supports_direct_play": bool(raw.get("SupportsDirectPlay")),
+                        "supports_direct_stream": bool(raw.get("SupportsDirectStream"))})
     source = sources[0] if sources else {}
     result = {"play_session_id": str(data.get("PlaySessionId") or ""),
               "sources": sources}
@@ -3312,6 +4171,120 @@ def _stream_variants(item_id: str, container: str = "") -> list:
     return paths
 
 
+def _stream_url(base: str, path: str, ms_id: str, item_id: str,
+                play_session_id: str = "", device_id: str = "",
+                token: str = "") -> str:
+    params = {}
+    if device_id:
+        params["DeviceId"] = device_id
+    params["MediaSourceId"] = ms_id or item_id
+    if play_session_id:
+        params["PlaySessionId"] = play_session_id
+    if "/original." not in path:
+        params["Static"] = "true"
+    if token:
+        params["api_key"] = token
+        params["X-Emby-Token"] = token
+    return base + path + "?" + urlencode(params)
+
+
+class _LiveStream:
+    """一条持续到观看结束的取流连接，按播放码率节流，不每 10 秒重开 Range。"""
+
+    def __init__(self, client, url: str, headers: dict, path: str,
+                 limit: int, rate: float):
+        self.client = client
+        self.url = url
+        self.headers = headers
+        self.path = path
+        self.limit = max(0, int(limit))
+        self.rate = max(0.0, float(rate or 0))
+        self.bytes = 0
+        self.status = 0
+        self.error = ""
+        self.task = None
+        self.stop_event = asyncio.Event()
+        self.done = asyncio.Event()
+
+    def start(self) -> None:
+        self.task = asyncio.create_task(self._run())
+
+    async def _run(self) -> None:
+        started = time.monotonic()
+        try:
+            async with self.client.stream("GET", self.url, headers=self.headers) as resp:
+                self.status = resp.status_code
+                if self.status not in (200, 206):
+                    self.error = "HTTP %s" % self.status
+                    return
+                async for chunk in resp.aiter_bytes():
+                    if self.stop_event.is_set():
+                        break
+                    if not chunk:
+                        continue
+                    self.bytes += len(chunk)
+                    if self.bytes >= self.limit:
+                        break
+                    if self.rate > 0:
+                        # 允许先缓冲 25 秒，之后按码率消费；连接保持打开，
+                        # 不再像旧逻辑那样每 10 秒断开重开。
+                        target = (time.monotonic() - started + STREAM_READAHEAD_SEC) * self.rate
+                        if self.bytes > target:
+                            await asyncio.sleep((self.bytes - target) / self.rate)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            self.error = type(error).__name__
+        finally:
+            self.done.set()
+
+    async def wait_ready(self, min_bytes: int = 1048576, timeout: float = 20.0) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.error:
+                return False
+            if self.bytes >= min_bytes:
+                return True
+            if self.done.is_set():
+                return self.bytes > 0 and not self.error
+            await asyncio.sleep(0.05)
+        return self.bytes > 0 and not self.error
+
+    async def stop(self) -> None:
+        self.stop_event.set()
+        if self.task is not None and not self.task.done():
+            self.task.cancel()
+        if self.task is not None:
+            await asyncio.gather(self.task, return_exceptions=True)
+
+
+async def _open_live_stream(client, base: str, token: str, user_id: str, profile: dict,
+                            item_id: str, ms_id: str, container: str = "",
+                            play_session_id: str = "", prefer: str = "",
+                            limit: int = 0, rate: float = 0.0):
+    """按候选路径打开一条持续取流连接；返回 (_LiveStream, 状态码, 命中路径)。"""
+    variants = _stream_variants(item_id, container)
+    if prefer in variants:
+        variants.remove(prefer)
+        variants.insert(0, prefer)
+    if str(profile.get("client") or "").lower() == "senplayer":
+        headers = build_stream_headers(profile, token, user_id)
+    else:
+        # 其它客户端沿用原来的 API 头，避免把 SenPlayer 的 header 形态套过去。
+        headers = build_headers(profile, token, user_id)
+    last_status = 0
+    for path in variants:
+        url = _stream_url(base, path, ms_id, item_id, play_session_id,
+                          profile.get("device_id") or "", token)
+        stream = _LiveStream(client, url, headers, path, limit, rate)
+        stream.start()
+        if await stream.wait_ready(min_bytes=min(1048576, max(1, limit)), timeout=20.0):
+            return stream, stream.status, path
+        last_status = stream.status or last_status
+        await stream.stop()
+    return None, last_status, ""
+
+
 async def _pull(client, base: str, headers: dict, token: str, item_id: str, ms_id: str,
                 offset: int, size: int, container: str = "", prefer: str = "",
                 play_session_id: str = "", device_id: str = "") -> Tuple[int, int, str]:
@@ -3328,18 +4301,8 @@ async def _pull(client, base: str, headers: dict, token: str, item_id: str, ms_i
         variants.insert(0, prefer)
     last_status = 0
     for path in variants:
-        params = {}
-        if device_id:
-            params["DeviceId"] = device_id
-        params["MediaSourceId"] = ms_id or item_id
-        if play_session_id:
-            params["PlaySessionId"] = play_session_id
-        if "/original." not in path:
-            params["Static"] = "true"
-        if token:
-            params["api_key"] = token
-            params["X-Emby-Token"] = token
-        url = base + path + "?" + urlencode(params)
+        url = _stream_url(base, path, ms_id, item_id, play_session_id,
+                          device_id, token)
         try:
             req_headers = dict(headers, **{
                 "Range": "bytes=%d-" % offset,
