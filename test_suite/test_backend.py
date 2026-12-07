@@ -8,7 +8,7 @@ import importlib
 import importlib.util
 from telethon.tl import functions as tl_functions, types as tl_types
 import diagnostics
-import ai_ops
+from app import ai_ops
 import gzip
 import asyncio
 import base64
@@ -43,14 +43,14 @@ from unittest.mock import AsyncMock, Mock, patch
 import uuid
 import shutil
 import zlib
-import persona_store
-import proxy_kernel
-import persona_features
-import emby_keepalive
-import cf_signin
-import webdav_backup
+from app import persona_store
+from app import proxy_kernel
+from app import persona_features
+from app import emby_keepalive
+from app import cf_signin
+from app import webdav_backup
 from telethon.extensions import markdown as telethon_markdown
-from account_runtime import AIRequestScheduler
+from app.account_runtime import AIRequestScheduler
 from custom_workflow import (_has_extended_step, canonical_steps, canonical_trigger, group_matches, parse_steps,
                              parse_trigger, redact as redact_custom, render_template, search_pattern,
                              uses_credentials, uses_default_target, uses_trigger_context, validate_template)
@@ -131,7 +131,7 @@ def load_backend():
                         '_REDPACKET_SUCCESS_WORDS', '_REDPACKET_HINT_WORDS', '_REDPACKET_RESULT_LABELS',
                         'EMOJI_SEQ_WORDS', '_EMOJI_CHAR_RE', '_EMOJI_SPLIT_RE', 'SESSION_PROBE_GRACE',
                         'FLOOD_GATE_MAX_WAIT', '_flood_gate', '_flood_gate_lock',
-                        'NOTIFY_DIGEST_ITEMS', '_notify_digest_lock',
+                        'NOTIFY_DIGEST_ITEMS', '_notify_digest_lock', 'AUTO_RESULT_ACTIONS',
                         'PROXY_TYPES', 'PROXY_MAX_NODES', 'DEPS_TABLE', '_SESSION_DEAD_ERRORS', '_SESSION_DUP_ERRORS',
                         'GUARD_DEFAULT_BOT', 'GUARD_DEFAULT_BTN', 'GUARD_BUTTON_HINTS', 'GUARD_BUTTON_SKIP'}
     selected = []
