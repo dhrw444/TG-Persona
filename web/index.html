@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="TG Persona">
 <link rel="manifest" href="/manifest.webmanifest">
 <script>
-(function(){try{var L=localStorage;if(L.getItem('tgp_theme_v2')!=='1'){var old=L.getItem('tgp_theme_color');if(!old||old==='forest'){L.setItem('tgp_theme_color','daynight');L.setItem('tgp_theme','dark')}L.setItem('tgp_theme_v2','1')}var t=L.getItem('tgp_theme');if(t!=='light'&&t!=='dark')t='dark';var c=L.getItem('tgp_theme_color');var B={forest:['#f3f2e9','#0b211e'],paper:['#f6f4f0','#121210'],capsule:['#f2ecdc','#0a0d1c'],daynight:['#f1efea','#08080c']};if(!B[c])c='daynight';var bg=B[c][t==='light'?0:1];document.documentElement.dataset.theme=t;document.documentElement.dataset.palette=c;document.documentElement.style.colorScheme=t;document.documentElement.style.backgroundColor=bg;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',bg)}catch(e){}})();
+(function(){try{var L=localStorage;if(L.getItem('tgp_theme_v2')!=='1'){var old=L.getItem('tgp_theme_color');if(!old||old==='forest'){L.setItem('tgp_theme_color','daynight');L.setItem('tgp_theme','dark')}L.setItem('tgp_theme_v2','1')}var t=L.getItem('tgp_theme');if(L.getItem('tgp_theme_mode')==='system'){try{t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'}catch(e){}}if(t!=='light'&&t!=='dark')t='dark';var c=L.getItem('tgp_theme_color');var B={forest:['#f3f2e9','#0b211e'],paper:['#f6f4f0','#121210'],capsule:['#f2ecdc','#0a0d1c'],daynight:['#f1efea','#08080c']};if(!B[c])c='daynight';var bg=B[c][t==='light'?0:1];document.documentElement.dataset.theme=t;document.documentElement.dataset.palette=c;document.documentElement.style.colorScheme=t;document.documentElement.style.backgroundColor=bg;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',bg)}catch(e){}})();
 </script>
 <script>try{var _c=localStorage.getItem('tgp_component');document.documentElement.dataset.component=(_c==='focus'||_c==='sketch')?_c:'pixel'}catch(e){}</script>
 <script>(function(){try{var L=localStorage,d=L.getItem('tgp_dock'),v=L.getItem('tgp_dock_v');if(v!=='1'){d='float';L.setItem('tgp_dock',d);L.setItem('tgp_dock_v','1')}document.documentElement.dataset.dock=(d==='compact'||d==='float'||d==='hover')?d:'float'}catch(e){document.documentElement.dataset.dock='float'}})();</script>
@@ -1475,6 +1475,7 @@ html[data-palette="capsule"][data-theme="dark"]{--brand-tile:#ffbd66;--brand-ink
 .pv-mark{display:flex;justify-content:center;margin:0 0 10px}
 
 
+.ap-system-check{display:flex;align-items:center;gap:9px;min-height:44px;margin:10px 0 12px;padding:0 2px;color:var(--sub);cursor:pointer}.ap-system-check input+.tick{border-radius:50%}.ap-system-check input:checked+.tick{box-shadow:0 0 0 3px var(--acc-soft2)}
 .theme-color-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:10px 0 8px}
 .theme-color-choice:last-child:nth-child(odd){grid-column:1/-1}
 .theme-color-choice{position:relative;display:flex;align-items:center;gap:10px;min-width:0;padding:10px;border:1px solid var(--hair2);border-radius:11px;background:var(--panel2);text-align:left;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}
@@ -4524,8 +4525,15 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
               <div style="flex:1"><label for="eDurMax">最长（分钟）</label><input type="number" id="eDurMax" min="1" max="120" value="5"></div>
             </div>
             <div class="flex field-stack" id="eDurQuota" style="display:none;margin-top:10px">
-              <div style="flex:1"><label for="eQuotaDays">周期（天）</label><input type="number" id="eQuotaDays" min="1" max="90" value="14"></div>
-              <div style="flex:1"><label for="eQuotaMin">周期内目标（分钟）</label><input type="number" id="eQuotaMin" min="1" max="600" value="20"></div>
+              <label for="eQuotaMode">周期怎么算</label>
+              <select id="eQuotaMode" onchange="eQuotaModeSync()">
+                <option value="rolling">滚动累计（此刻往前推 N 天）</option>
+                <option value="calendar">自然日（按日期整天算，每天 00:00 平移）</option>
+              </select>
+              <div class="flex" style="margin-top:10px">
+                <div style="flex:1" id="eQuotaDaysWrap"><label for="eQuotaDays" id="eQuotaDaysLabel">周期（天）</label><input type="number" id="eQuotaDays" min="1" max="90" value="14" oninput="eQuotaModeSync()"></div>
+                <div style="flex:1"><label for="eQuotaMin" id="eQuotaMinLabel">周期内目标（分钟）</label><input type="number" id="eQuotaMin" min="1" max="600" value="20"></div>
+              </div>
             </div>
             <div class="hint" id="eDurHint">只影响这个任务；单次观看不会超过当前片片长，片不够长会换下一部接着看。</div>
             <label for="eWeakNet">模拟弱网</label>
@@ -5051,8 +5059,9 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
             <button type="button" class="on" role="tab" aria-selected="true" data-ap-tab="theme" onclick="setAppearanceTab('theme')">主题</button>
             <button type="button" role="tab" aria-selected="false" data-ap-tab="component" onclick="setAppearanceTab('component')">组件</button>
           </div>
+          <label class="check ap-system-check" id="systemAppearanceLabel"><input type="checkbox" id="systemAppearanceToggle" onchange="toggleSystemAppearance(this.checked)"><span class="tick" aria-hidden="true"></span><span>跟随当前设备外观</span></label>
           <div class="ap-pane" data-ap-pane="theme">
-          <div class="hint">只切换面板高亮色，深色 / 浅色模式由右上角的日夜切换控制；主题色会同步到所有设备。</div>
+          <div class="hint">只切换面板高亮色；深色 / 浅色由右上角的日夜开关控制，勾选「跟随当前设备外观」后改由系统深浅色决定。主题色会同步到所有设备。</div>
           <div class="theme-color-grid" role="radiogroup" aria-label="面板主题色">
             <button class="theme-color-choice" type="button" data-theme-color="forest" role="radio" aria-checked="false" onclick="setThemeColor('forest')">
               <span class="theme-swatch theme-swatch-forest" aria-hidden="true"></span>
@@ -7742,6 +7751,7 @@ function stopThinking(el){
 function goTab(t){
   if(t!=='settings')closeSettingsDetail();
   activeTab=t;
+  try{localStorage.setItem('tgp_active_tab',t)}catch(e){}
   ['overview','autos','groups','rules','logs','settings'].forEach(x=>{
     $('#tab-'+x).classList.toggle('act',x===t);
     $('#t-'+x).classList.toggle('act',x===t);
@@ -7752,6 +7762,14 @@ function goTab(t){
   if(t==='overview')maybeLoadDashboard(true);
   if(t==='settings'){renderTgCard();loadUpd(false);loadUpdateHistory();loadDockerRepair();loadGithubToken();loadPeople();enhanceNumberFields();loadSettingsHub()}
 }
+function restoreActiveTab(){
+  try{
+    const savedTab=localStorage.getItem('tgp_active_tab');
+    if(['overview','autos','groups','rules','logs','settings'].includes(savedTab)&&savedTab!==activeTab)goTab(savedTab);
+  }catch(e){}
+}
+// 先同步切换界面，避免慢网络下短暂显示总览；bootstrap 完成后会再次校准。
+restoreActiveTab();
 function foldToggle(el){
   const fold=el.closest('.fold'),open=fold.classList.toggle('open');
   el.setAttribute('aria-expanded',open?'true':'false');
@@ -11033,6 +11051,15 @@ function embyDurationText(a){
   const win=(q.days||d.quota_days||14);
   if(mode==='quota'){
     const target=Math.round((q.target_sec||0)/60)||d.quota_minutes||20;
+    if((q.period||d.quota_mode)==='calendar'){
+      const nm=q.days||d.quota_days||1;
+      const all=((q.watched_sec||0)/60);
+      if(nm<=1){
+        return `观看任务：每天 ${target} 分钟 · 今日已看 ${all.toFixed(1)} 分钟${all>=target?'（今日已达标）':'（还差 '+(target-all).toFixed(1)+' 分钟）'}`;
+      }
+      const today=((q.watched_today_sec||0)/60);
+      return `观看任务：${nm} 个自然日 ${target} 分钟 · 已看 ${all.toFixed(1)} 分钟${all>=target?'（已达标）':'（还差 '+(target-all).toFixed(1)+' 分钟，今日 '+today.toFixed(1)+' 分钟）'}`;
+    }
     return `观看任务：${win} 天 ${target} 分钟 · 已看 ${watched.toFixed(1)} 分钟${watched>=target?'（已达标）':'（还差 '+(target-watched).toFixed(1)+' 分钟）'}`;
   }
   if(mode==='range'){
@@ -11239,6 +11266,7 @@ async function openEmbyForm(id){
   $('#eDurMax').value=Math.max(1,Math.round((dur.max_sec||300)/60));
   $('#eQuotaDays').value=dur.quota_days||14;
   $('#eQuotaMin').value=dur.quota_minutes||20;
+  $('#eQuotaMode').value=dur.quota_mode==='calendar'?'calendar':'rolling';
   eWatchModeSync();
   eDurModeSync();
   $('#eWeakNet').value=a?(a.weak_net_mode||'on'):'on';
@@ -11292,17 +11320,35 @@ function openEmbySeriesPicker(){
   if(!embyEditingId){toast('请先保存账号，再选择指定剧集',1);return}
   openEmbySearch(embyEditingId,'series');
 }
+function eQuotaModeSync(){
+  // 周期天数两种模式都要填：自然日只是把 N 天按整天算，填 1 就等于每天 00:00 重置。
+  const cal=$('#eQuotaMode')&&$('#eQuotaMode').value==='calendar';
+  const days=$('#eQuotaDays')?Math.max(1,parseInt($('#eQuotaDays').value||'14',10)||14):14;
+  const lab=$('#eQuotaMinLabel');
+  if(lab)lab.textContent=(cal&&days<=1)?'每天目标（分钟）':'周期内目标（分钟）';
+  updateDurHint();
+}
+function updateDurHint(){
+  const hint=$('#eDurHint'); if(!hint)return;
+  const m=$('#eDurMode')?$('#eDurMode').value:'bytes';
+  hint.textContent=m==='quota'
+    ?('只影响这个任务：每次看够剩余时长，当前片不够长就换下一部接着看，累计到目标为止；单次不超过片长，只看时间不看流量。'
+      +(($('#eQuotaMode')&&$('#eQuotaMode').value==='calendar')
+        ?((parseInt(($('#eQuotaDays')||{}).value||'14',10)||14)<=1
+          ?'自然日：周期填 1 天就是每天按面板时区 00:00 重置，当天没看够会自动补跑；跨午夜的观看按日期拆分。'
+          :'自然日：周期按整天算（含今天往前数 N 天），每天 00:00 窗口整体前移一天，跨午夜的观看按日期拆分；只有掉出窗口才需要重看。')
+        :'任务卡显示周期内已看多少分钟。'))
+    :(m==='range'
+      ?'只影响这个任务：每次在最短~最长之间随机结束，不超过当前片片长；只看时间不看流量。'
+      :'只影响这个任务：按拉流上限和码率换算能看多久，同样不超过片长。');
+}
 function eDurModeSync(){
   const m=$('#eDurMode')?$('#eDurMode').value:'bytes';
   const range=$('#eDurRange'),quota=$('#eDurQuota'),hint=$('#eDurHint');
   if(range)range.style.display=m==='range'?'flex':'none';
   if(quota)quota.style.display=m==='quota'?'flex':'none';
   const cap=$('#eCap');if(cap){cap.disabled=m!=='bytes';cap.title=m==='bytes'?'按流量换算时可改':'按时长观看时只看时间，不受流量上限截断'}
-  if(hint)hint.textContent=m==='quota'
-    ?'只影响这个任务：每次看够剩余时长，当前片不够长就换下一部接着看，累计到周期目标为止；单次不超过片长，只看时间不看流量，任务卡显示周期内已看多少分钟。'
-    :(m==='range'
-      ?'只影响这个任务：每次在最短~最长之间随机结束，不超过当前片片长；只看时间不看流量。'
-      :'只影响这个任务：按拉流上限和码率换算能看多久，同样不超过片长。');
+  if(m==='quota')eQuotaModeSync(); else updateDurHint();
 }
 async function applyEmbyTemplate(key){
   if(!key)return;
@@ -11340,6 +11386,7 @@ async function saveEmbyAccount(){
     dur_max_sec:Math.max(1,Number($('#eDurMax').value)||5)*60,
     quota_days:Math.max(1,Number($('#eQuotaDays').value)||14),
     quota_minutes:Math.max(1,Number($('#eQuotaMin').value)||20),
+    quota_mode:$('#eQuotaMode')?($('#eQuotaMode').value||'rolling'):'rolling',
     weak_net_mode:$('#eWeakNet').value,
     seek_mode:$('#eSeek').value,
     ending_action:$('#eEnding').value,
@@ -14951,6 +14998,20 @@ function setThemeColor(value){
   applyThemeColor(color,true);
   toast('主题色已切换为'+THEME_COLORS[color].name);
 }
+const systemAppearanceQuery=(()=>{try{return matchMedia('(prefers-color-scheme: light)')}catch(e){return null}})();
+function renderSystemAppearance(){
+  const input=document.getElementById('systemAppearanceToggle');
+  const enabled=(()=>{try{return localStorage.getItem('tgp_theme_mode')==='system'}catch(e){return false}})();
+  if(input)input.checked=enabled;
+}
+function toggleSystemAppearance(checked){
+  const enabled=checked===true;
+  try{localStorage.setItem('tgp_theme_mode',enabled?'system':'manual')}catch(e){}
+  if(enabled&&systemAppearanceQuery)applyTheme(systemAppearanceQuery.matches?'light':'dark');
+  renderSystemAppearance();
+}
+if(systemAppearanceQuery){const onSystemAppearanceChange=e=>{try{if(localStorage.getItem('tgp_theme_mode')==='system')applyTheme(e.matches?'light':'dark')}catch(err){}};try{systemAppearanceQuery.addEventListener('change',onSystemAppearanceChange)}catch(e){try{systemAppearanceQuery.addListener(onSystemAppearanceChange)}catch(err){}}}
+
 // ---------- 日夜像素开关（按面板主题取色）----------
 const PixelSwitch=(function(){
   const MOON=['...##....','..##.....','.##......','.##......','.##......','.##......','..##.....','...##....','.........'];
@@ -15192,9 +15253,11 @@ const FocusSwitchSet=(function(){
   }
   function wants(t){return t==='light'?0:1}
   function adoptTheme(t){
-    if((document.documentElement.dataset.theme||'dark')===t)return;
+    try{localStorage.setItem('tgp_theme_mode','manual')}catch(e){}
+    if((document.documentElement.dataset.theme||'dark')===t){renderSystemAppearance();return}
     try{applyTheme(t)}catch(e){}
-    try{api('/api/settings',{method:'POST',body:JSON.stringify({theme:t})}).catch(()=>{})}catch(e){}
+    renderSystemAppearance();
+    syncThemeToServer(t);
   }
   function watchNight(){
     if(S.watchBound)return;S.watchBound=true;
@@ -15283,6 +15346,7 @@ function hdrThemeKey(e){
       const next=(document.documentElement.dataset.theme==='light')?'dark':'light';
       const chk=document.getElementById('skChk');
       if(chk)chk.checked=next==='dark';
+      try{localStorage.setItem('tgp_theme_mode','manual')}catch(err){}
       FocusSwitchSet.adoptTheme(next);
       return;
     }
@@ -15616,6 +15680,9 @@ const FS=[
   return{init:liqInit,hide:liqHide,state:S,refresh:liqRefresh};
 })();
 
+function syncThemeToServer(t){
+  try{fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({theme:t}),credentials:'same-origin'}).catch(()=>{})}catch(e){}
+}
 function applyTheme(t){
   t=t==='light'?'light':'dark';
   const prevTheme=document.documentElement.dataset.theme;
@@ -15632,9 +15699,12 @@ function applyTheme(t){
   try{if(typeof LiquidNav!=='undefined')LiquidNav.refresh()}catch(e){}
 }
 async function toggleTheme(){
+  try{localStorage.setItem('tgp_theme_mode','manual')}catch(e){}
   const cur=document.documentElement.dataset.theme==='light'?'dark':'light';
   applyTheme(cur);
-  try{await api('/api/settings',{method:'POST',body:JSON.stringify({theme:cur})})}catch(e){}
+  renderSystemAppearance();
+  // 外观切换首先是本机 UI 操作；服务端同步失败时不打断当前界面。
+  syncThemeToServer(cur);
 }
 
 // ---------- AI API 池 ----------
@@ -18617,6 +18687,7 @@ async function bootstrap(){
   renderAccounts();loadAccounts();loadState();loadSettings();loadRules();loadAutos();loadWebSignins();loadCf();loadGameTasks();loadRuleGroups();
   applyTheme((localStorage.getItem('tgp_theme'))||'dark');
   applyThemeColor((localStorage.getItem('tgp_theme_color'))||'daynight',false);
+  renderSystemAppearance();
   applyComponent(localStorage.getItem('tgp_component')||'pixel',false);
   applyDock(localStorage.getItem('tgp_dock')||'float',false);
   mountAiBotAvatars();refreshAiBotState();
@@ -18624,6 +18695,8 @@ async function bootstrap(){
   aiBotTimer=setInterval(refreshAiBotState,15000);
   autoCheckVersion();
   resumeUpdateWatch();
+  // 初始化和数据加载结束后再次校准，防止登录流程覆盖所选主导航。
+  restoreActiveTab();
   if(bootstrapTimer)clearInterval(bootstrapTimer);
   bootstrapTimer=setInterval(pollVisibleState,5000);
 }
