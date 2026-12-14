@@ -239,6 +239,7 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     cap_windows TEXT DEFAULT NULL,
     weak_net_mode TEXT NOT NULL DEFAULT 'on', seek_mode TEXT NOT NULL DEFAULT 'on',
     ending_action TEXT NOT NULL DEFAULT 'keep',
+    proxy_node TEXT NOT NULL DEFAULT '',
     watch_mode TEXT NOT NULL DEFAULT 'latest',
     watch_series_id TEXT NOT NULL DEFAULT '',
     watch_series_name TEXT NOT NULL DEFAULT '',
@@ -341,6 +342,16 @@ _ACCOUNT_WATCH_COLS = (
     ("series_done_at", "INTEGER NOT NULL DEFAULT 0"),
     ("series_done_name", "TEXT NOT NULL DEFAULT ''"),
 )
+
+
+def normalize_proxy_node(value) -> str:
+    """任务出口：空串=跟随默认；direct=本机直连；其余是出口节点 id。"""
+    raw = str(value or "").strip()
+    if raw in ("", "follow", "default"):
+        return ""
+    if raw == "direct":
+        return "direct"
+    return raw[:60]
 
 
 def normalize_watch_mode(value, default: str = "latest") -> str:
@@ -459,6 +470,23 @@ def _ensure_account_task_option_cols(db) -> None:
 _ACCOUNT_ICON_COLS = (
     ("icon_url", "TEXT NOT NULL DEFAULT ''"),
 )
+
+_ACCOUNT_PROXY_COLS = (
+    ("proxy_node", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
+
+def _ensure_account_proxy_cols(db) -> None:
+    """老库补列：空串=跟随「出口IP设置」的默认出口，行为与升级前一致。"""
+    try:
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_accounts)").fetchall()}
+        for name, decl in _ACCOUNT_PROXY_COLS:
+            if name not in have:
+                db.execute("ALTER TABLE emby_accounts ADD COLUMN %s %s" % (name, decl))
+        db.commit()
+    except Exception:
+        log.warning("观看任务出口 IP 字段迁移失败", exc_info=True)
 
 
 def _ensure_account_icon_cols(db) -> None:
@@ -619,6 +647,7 @@ def init_schema(db) -> None:
     _ensure_account_task_option_cols(db)
     _ensure_account_watch_cols(db)
     _ensure_account_icon_cols(db)
+    _ensure_account_proxy_cols(db)
     _ensure_job_target_cols(db)
     _ensure_job_queue_cols(db)
     _migrate_per_task_config(db)
@@ -978,6 +1007,33 @@ def stream_rate_bytes(size_bytes: int, bit_rate: int, runtime_sec: int) -> float
     if size_bytes and size_bytes > 0 and runtime_sec and runtime_sec > 0:
         return float(size_bytes) / float(runtime_sec)
     return 0.0
+
+
+MIN_STREAM_FLOOR = 1024 * 1024        # 至少真正读到 1MB，纯心跳不算观看成功
+MIN_STREAM_CEIL = 10 * 1024 * 1024    # 最低值再高也不超过 10MB，避免低码率小站被误杀
+MIN_STREAM_RATIO = 0.1                # 或本次计划所需流量的 10%，取较大者
+
+
+def minimum_stream_bytes(play_sec: int, rate: float,
+                         size_bytes: int = 0, cap_bytes: int = 0) -> int:
+    """判定观看成功的最低实际拉流量：零字节/只有响应头一律不算成功。
+
+    有码率时按「计划时长所需字节的 10%」估一个下限，夹在 1~10MB；
+    再被文件大小（最多一半）和本次流量上限压住，避免小文件测试片被误判。
+    码率未知时只要求 1MB（同样不能超过文件大小）。
+    """
+    planned = max(1, _as_int(play_sec, 1)) * max(0.0, float(rate or 0))
+    need = max(MIN_STREAM_FLOOR, min(int(planned * MIN_STREAM_RATIO), MIN_STREAM_CEIL))
+    size_bytes = _as_int(size_bytes, 0)
+    if size_bytes > 0:
+        need = min(need, max(256 * 1024, int(size_bytes * 0.5)))
+    else:
+        # 站点没报文件大小时无法按比例估，只要求 1MB，避免把正常小站误杀。
+        need = MIN_STREAM_FLOOR
+    cap_bytes = _as_int(cap_bytes, 0)
+    if cap_bytes > 0:
+        need = min(need, cap_bytes)
+    return max(1, need)
 
 
 def next_stream_bytes(pos_ticks: int, bytes_read: int, rate: float, cap: int,
@@ -1644,6 +1700,7 @@ def create_account(db, payload: dict) -> dict:
         "clean" if payload.get("clean_userdata") in (1, True, "1") else "keep")
     if watch_mode == "series" and ending == "clean":
         ending = "keep"
+    proxy_node = normalize_proxy_node(payload.get("proxy_node"))
     cap_windows_json = None
     if "cap_windows" in payload and payload.get("cap_windows") is not None:
         cap_windows_json = json.dumps(normalize_cap_windows(
@@ -1655,9 +1712,9 @@ def create_account(db, payload: dict) -> dict:
         "INSERT INTO emby_accounts(name,icon_url,base_url,username,password,api_key,user_id,access_token,"
         "client,device,version,ua,device_id,template_key,mode,enabled,interval_days,stream_cap_mb,"
         "clean_userdata,notify_mode,duration_mode,dur_min_sec,dur_max_sec,quota_days,quota_minutes,"
-        "cap_windows,weak_net_mode,seek_mode,ending_action,watch_mode,watch_series_id,watch_series_name,"
+        "cap_windows,weak_net_mode,seek_mode,ending_action,proxy_node,watch_mode,watch_series_id,watch_series_name,"
         "next_run_at,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (name, icon_url, base, str(payload.get("username") or "").strip()[:120],
          str(payload.get("password") or ""), str(payload.get("api_key") or "").strip()[:400],
          str(payload.get("user_id") or "").strip()[:120], "",
@@ -1667,7 +1724,7 @@ def create_account(db, payload: dict) -> dict:
          payload.get("notify_mode") if payload.get("notify_mode") in ("all", "fail", "off") else "all",
          dur["duration_mode"], dur["dur_min_sec"], dur["dur_max_sec"],
          dur["quota_days"], dur["quota_minutes"], cap_windows_json,
-         weak_mode, seek_mode, ending, watch_mode, watch_series_id, watch_series_name,
+         weak_mode, seek_mode, ending, proxy_node, watch_mode, watch_series_id, watch_series_name,
          first_run_at(now) if enabled else 0, now),
     )
     db.commit()
@@ -1773,6 +1830,8 @@ def update_account(db, account_id: int, payload: dict) -> dict:
         changes["cap_windows"] = None if raw_caps is None else json.dumps(
             normalize_cap_windows(raw_caps, fallback=cap_default_windows(), strict=True),
             ensure_ascii=False)
+    if "proxy_node" in payload:
+        changes["proxy_node"] = normalize_proxy_node(payload.get("proxy_node"))
     if "weak_net_mode" in payload:
         changes["weak_net_mode"] = normalize_feature_mode(payload.get("weak_net_mode"))
     if "seek_mode" in payload:
@@ -3145,12 +3204,17 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                     state["bytes"] = live_stream.bytes
 
                 disconnect = _disconnect_stream
-            step("本次观看结束", hb_ok > 0,
-                 "已看 %ss（心跳 %d/%d，丢拍 %d）%s" % (
-                     play_sec, hb_ok, max(0, watched_steps - hb_skipped), hb_skipped,
+            stream_bytes = _as_int(state["bytes"])
+            min_stream = minimum_stream_bytes(play_sec, stream_rate,
+                                              size_bytes, _as_int(state.get("cap")))
+            stream_ok = stream_bytes >= min_stream
+            heartbeat_detail = "心跳 %d 成功 / %d 失败，丢拍 %d" % (
+                hb_ok, hb_fail, hb_skipped)
+            step("本次观看结束", hb_ok > 0 and stream_ok,
+                 "已看 %ss（%s；拉流 %.2fMB，最低要求 %.2fMB）%s" % (
+                     play_sec, heartbeat_detail, stream_bytes / 1048576.0,
+                     min_stream / 1048576.0,
                      "，中途被取消" if cancelled else ""))
-            state["task_watched_before"] = _as_int(state.get("task_watched_before")) \
-                + min(play_sec, watched_steps * HEARTBEAT_SEC)
 
             # 8) 停止 + 结尾操作（取消/异常也走这里；清理/标记/保留由任务配置决定）
             await _stop(client, base, headers, token, state, user_id, profile,
@@ -3160,10 +3224,26 @@ async def run_keepalive(db, account: dict, job_id: Optional[int] = None,
                 return {"ok": False, "msg": "任务已被取消（会话已收尾）", "reason": "cancelled",
                         "play_sec": 0, "bytes": state["bytes"], "item": state["item"]}
             if hb_ok == 0:
-                return {"ok": False, "msg": "播放心跳全部失败，观看记录未建立", "reason": "session_failed",
-                        "play_sec": 0, "bytes": state["bytes"], "item": state["item"]}
+                return {"ok": False,
+                        "msg": "播放心跳全部失败，观看记录未建立（%s；拉流 %.2fMB）" % (
+                            heartbeat_detail, stream_bytes / 1048576.0),
+                        "reason": "session_failed",
+                        "play_sec": 0, "bytes": stream_bytes, "item": state["item"]}
+            if not stream_ok:
+                if stream_bytes <= 0:
+                    reason, msg = "no_data", "心跳成功但未收到任何媒体数据"
+                else:
+                    reason, msg = "stream_short", "拉流不足，低于本次观看的最低要求"
+                return {"ok": False,
+                        "msg": "%s（已读 %.2fMB / 最低 %.2fMB；%s）" % (
+                            msg, stream_bytes / 1048576.0, min_stream / 1048576.0,
+                            heartbeat_detail),
+                        "reason": reason, "play_sec": 0, "bytes": stream_bytes,
+                        "item": state["item"]}
+            state["task_watched_before"] = _as_int(state.get("task_watched_before")) \
+                + min(play_sec, watched_steps * HEARTBEAT_SEC)
             return {"ok": True, "msg": "已看 %ss" % play_sec, "reason": "",
-                    "play_sec": play_sec, "bytes": state["bytes"], "item": state["item"],
+                    "play_sec": play_sec, "bytes": stream_bytes, "item": state["item"],
                     "ended": bool(ended), "selection": chosen}
 
         # 9) 按模式串起来：quota / 继续观看 / 指定剧集不够时长就继续下一集，
