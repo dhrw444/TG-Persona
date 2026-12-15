@@ -473,6 +473,19 @@ def probe():
             check(cf_diag.status_code==200 and cf_diag.json()['ok'], 'CF 签到有独立 AI 排障')
             check([x['field'] for x in cf_diag.json()['suggestions']]==['btn_kw'], 'CF 排障只回写安全字段')
             chat_id=cf_diag.json()['chat_id']
+        with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='先说结论：卡在点 Turnstile 勾选框（Cloudflare 的人机验证）。出口 IP 是机房段，Cloudflare 不太认。')):
+            prose=https_client.post('/api/cf/%s/diagnose' % cf_id).json()
+            check(prose['ok'] and 'Turnstile' in prose['analysis'], 'AI 只回人话没给 JSON 时排障照样出结论')
+            check(prose['suggestions']==[], '人话兜底不伪造参数建议')
+        with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='{"analysis":"卡在 Turnstile 验证框根本没渲染出来，因为 Cloudflare 会把它当","suggestions":[]}')):
+            cut=https_client.post('/api/cf/%s/diagnose' % cf_id).json()
+            check(cut['ok'] and '被上游截断' in cut['analysis'], '排障回答被截断时给出继续追问的提示')
+        with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='```json\n{"analysis":"控件没渲染出来","suggestions":[]}\n```')):
+            fenced=https_client.post('/api/cf/%s/diagnose' % cf_id).json()
+            check(fenced['ok'] and fenced['analysis']=='控件没渲染出来', '带代码块的 JSON 也能读')
+        with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='{"analysis":"控件没渲染","suggestions":[],')):
+            broken=https_client.post('/api/cf/%s/diagnose' % cf_id).json()
+            check(broken['ok'] and broken['analysis']=='控件没渲染', 'JSON 写坏时退回正文而不是报错')
         with patch.object(main,'assistant_call_ai',new=AsyncMock(return_value='先确认按钮文字是否完全一致。')) as follow:
             chat= https_client.post('/api/ai/diagnose/chat',json={'chat_id':chat_id,'question':'按钮到底卡在哪？','history':[{'role':'user','content':'再看一下'}]})
             check(chat.status_code==200 and chat.json()['ok'], '排障结果可以继续追问')
@@ -547,9 +560,11 @@ def probe():
         check(calls['tg']==1 and calls['bark']==2, '一个通道失败时只补发失败通道，不重复TG')
         check(partial.get('notify_update_version')=='' and partial.get('notify_update_tg_version')=='9.9.9', '部分送达不能标记整条完成')
         ticks=[]
+        tick_sleeps=[]
         async def fake_notify():
             ticks.append('notify')
         async def fake_sleep(seconds):
+            tick_sleeps.append(seconds)
             if seconds == 5:
                 return
             raise asyncio.CancelledError
@@ -566,6 +581,26 @@ def probe():
                     pass
         asyncio.run(watch_tick())
         check(ticks == ['notify'], '后台巡检无需打开面板也能推送新版本')
+        check(tick_sleeps == [5, 120], '后台更新巡检按两分钟间隔执行')
+        cached_calls={'fetch':0,'notify':0,'probe':0,'sleep':0,'intervals':[]}
+        async def cached_notify():
+            cached_calls['notify']+=1
+        async def cached_sleep(seconds):
+            cached_calls['intervals'].append(seconds)
+            if seconds==5:return
+            cached_calls['sleep']+=1
+            if cached_calls['sleep']>=2:raise asyncio.CancelledError
+        async def cached_watch():
+            with patch.object(main.updater,'snapshot',return_value={'running':False,'latest':'9.9.9','latest_commit':'a'*40}), \
+                 patch.object(main.updater,'fetch_latest_version',side_effect=lambda:(cached_calls.__setitem__('probe',cached_calls['probe']+1) or '9.9.9')), \
+                 patch.object(main.updater,'is_newer',return_value=True), \
+                 patch.object(main.updater,'fetch_latest',side_effect=lambda:cached_calls.__setitem__('fetch',cached_calls['fetch']+1)), \
+                 patch.object(main,'_notify_update_available',side_effect=cached_notify), \
+                 patch.object(main.asyncio,'sleep',side_effect=cached_sleep):
+                try:await main.update_watch_loop()
+                except asyncio.CancelledError:pass
+        asyncio.run(cached_watch())
+        check(cached_calls=={'fetch':0,'notify':2,'probe':2,'sleep':2,'intervals':[5,120,120]}, '后台已缓存同版本 pinned commit 时不重复解析 REST/refs commit')
         from types import SimpleNamespace
         class FakeResponse:
             def raise_for_status(self):

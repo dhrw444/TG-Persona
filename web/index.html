@@ -13,6 +13,7 @@
 <script>
 (function(){try{var L=localStorage;if(L.getItem('tgp_theme_v2')!=='1'){var old=L.getItem('tgp_theme_color');if(!old||old==='forest'){L.setItem('tgp_theme_color','daynight');L.setItem('tgp_theme','dark')}L.setItem('tgp_theme_v2','1')}var t=L.getItem('tgp_theme');if(L.getItem('tgp_theme_mode')==='system'){try{t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'}catch(e){}}if(t!=='light'&&t!=='dark')t='dark';var c=L.getItem('tgp_theme_color');var B={forest:['#f3f2e9','#0b211e'],paper:['#f6f4f0','#121210'],capsule:['#f2ecdc','#0a0d1c'],daynight:['#f1efea','#08080c']};if(!B[c])c='daynight';var bg=B[c][t==='light'?0:1];document.documentElement.dataset.theme=t;document.documentElement.dataset.palette=c;document.documentElement.style.colorScheme=t;document.documentElement.style.backgroundColor=bg;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',bg)}catch(e){}})();
 </script>
+<script>(function(){try{var t=localStorage.getItem('tgp_active_tab');if(['overview','autos','groups','rules','logs','settings'].indexOf(t)>=0)document.documentElement.dataset.initialTab=t}catch(e){}})();</script>
 <script>try{var _c=localStorage.getItem('tgp_component');document.documentElement.dataset.component=(_c==='focus'||_c==='sketch')?_c:'pixel'}catch(e){}</script>
 <script>(function(){try{var L=localStorage,d=L.getItem('tgp_dock'),v=L.getItem('tgp_dock_v');if(v!=='1'){d='float';L.setItem('tgp_dock',d);L.setItem('tgp_dock_v','1')}document.documentElement.dataset.dock=(d==='compact'||d==='float'||d==='hover')?d:'float'}catch(e){document.documentElement.dataset.dock='float'}})();</script>
 <script>
@@ -164,6 +165,37 @@ main{position:relative;z-index:1;max-width:640px;margin:0 auto;padding:20px 16px
 
 section{display:none}
 section.act{display:block;animation:fade .28s cubic-bezier(.2,.7,.2,1)}
+html[data-initial-tab="overview"] #tab-overview,html[data-initial-tab="autos"] #tab-autos,html[data-initial-tab="groups"] #tab-groups,html[data-initial-tab="rules"] #tab-rules,html[data-initial-tab="logs"] #tab-logs,html[data-initial-tab="settings"] #tab-settings{display:block}
+html[data-initial-tab="autos"] #tab-overview,html[data-initial-tab="groups"] #tab-overview,html[data-initial-tab="rules"] #tab-overview,html[data-initial-tab="logs"] #tab-overview,html[data-initial-tab="settings"] #tab-overview{display:none!important}
+/* 首屏按本地记忆同步导航高亮；不能只切内容，否则总览按钮会先亮一下。 */
+html[data-initial-tab]:not([data-initial-tab="overview"]) #t-overview{color:var(--dim)!important;background:transparent!important}
+html[data-initial-tab]:not([data-initial-tab="overview"]) #t-overview .tb-ic{background:transparent!important;box-shadow:none!important;border-radius:9px!important}
+html[data-tab-switching] .tabbar .tb{transition-property:flex,padding!important}
+html[data-tab-switching] .tabbar .tb .tb-ic{transition:none!important}
+@media(max-width:759px){
+  html[data-dock="float"][data-initial-tab]:not([data-initial-tab="overview"]) #t-overview{flex:1 1 0!important;padding:8px 4px!important}
+  html[data-dock="float"][data-initial-tab]:not([data-initial-tab="overview"]) #t-overview .tb-label{display:none!important}
+  html[data-dock="compact"][data-initial-tab]:not([data-initial-tab="overview"]) #t-overview{font-weight:500!important}
+  html[data-dock="hover"][data-initial-tab]:not([data-initial-tab="overview"]) #t-overview{font-weight:500!important}
+  html[data-initial-tab]:not([data-initial-tab="overview"]) #t-overview::before{transform:translateX(-50%) scaleX(0)!important}
+}
+html[data-initial-tab="autos"] #t-autos,html[data-initial-tab="groups"] #t-groups,html[data-initial-tab="rules"] #t-rules,html[data-initial-tab="logs"] #t-logs,html[data-initial-tab="settings"] #t-settings{color:var(--acc)!important}
+@media(max-width:759px){html[data-dock="compact"][data-initial-tab="autos"] #t-autos,html[data-dock="compact"][data-initial-tab="groups"] #t-groups,html[data-dock="compact"][data-initial-tab="rules"] #t-rules,html[data-dock="compact"][data-initial-tab="logs"] #t-logs,html[data-dock="compact"][data-initial-tab="settings"] #t-settings{font-weight:700!important}}
+@media(min-width:900px){html[data-initial-tab="autos"] #t-autos,html[data-initial-tab="groups"] #t-groups,html[data-initial-tab="rules"] #t-rules,html[data-initial-tab="logs"] #t-logs,html[data-initial-tab="settings"] #t-settings{background:var(--acc-soft)!important}}
+@media(max-width:759px){html[data-dock="float"][data-initial-tab="autos"] #t-autos,html[data-dock="float"][data-initial-tab="groups"] #t-groups,html[data-dock="float"][data-initial-tab="rules"] #t-rules,html[data-dock="float"][data-initial-tab="logs"] #t-logs,html[data-dock="float"][data-initial-tab="settings"] #t-settings{background:var(--acc-soft)!important}}
+html[data-initial-tab="autos"] #t-autos .tb-ic,html[data-initial-tab="groups"] #t-groups .tb-ic,html[data-initial-tab="rules"] #t-rules .tb-ic,html[data-initial-tab="logs"] #t-logs .tb-ic,html[data-initial-tab="settings"] #t-settings .tb-ic{background:var(--acc-soft)!important;box-shadow:inset 0 0 0 1px var(--acc-border-soft)!important}
+html[data-initial-tab="autos"] #t-autos::before,html[data-initial-tab="groups"] #t-groups::before,html[data-initial-tab="rules"] #t-rules::before,html[data-initial-tab="logs"] #t-logs::before,html[data-initial-tab="settings"] #t-settings::before{transform:translateX(-50%) scaleX(1)!important}
+@media(max-width:560px){
+  html[data-dock="hover"][data-initial-tab="autos"] #t-autos,html[data-dock="hover"][data-initial-tab="groups"] #t-groups,html[data-dock="hover"][data-initial-tab="rules"] #t-rules,html[data-dock="hover"][data-initial-tab="logs"] #t-logs,html[data-dock="hover"][data-initial-tab="settings"] #t-settings{font-weight:600!important}
+  html[data-initial-tab="autos"] #t-autos .tb-ic,html[data-initial-tab="groups"] #t-groups .tb-ic,html[data-initial-tab="rules"] #t-rules .tb-ic,html[data-initial-tab="logs"] #t-logs .tb-ic,html[data-initial-tab="settings"] #t-settings .tb-ic{border-radius:10px!important}
+  html[data-dock="hover"][data-initial-tab="autos"] #t-autos .tb-ic,html[data-dock="hover"][data-initial-tab="groups"] #t-groups .tb-ic,html[data-dock="hover"][data-initial-tab="rules"] #t-rules .tb-ic,html[data-dock="hover"][data-initial-tab="logs"] #t-logs .tb-ic,html[data-dock="hover"][data-initial-tab="settings"] #t-settings .tb-ic{box-shadow:inset 0 0 0 1px var(--acc-soft2)!important}
+}
+@media(max-width:759px){
+  html[data-dock="float"][data-initial-tab="autos"] #t-autos,html[data-dock="float"][data-initial-tab="groups"] #t-groups,html[data-dock="float"][data-initial-tab="rules"] #t-rules,html[data-dock="float"][data-initial-tab="logs"] #t-logs,html[data-dock="float"][data-initial-tab="settings"] #t-settings{flex:0 0 clamp(96px,28vw,112px)!important;padding:8px 10px!important}
+  html[data-dock="float"][data-initial-tab="autos"] #t-autos .tb-label,html[data-dock="float"][data-initial-tab="groups"] #t-groups .tb-label,html[data-dock="float"][data-initial-tab="rules"] #t-rules .tb-label,html[data-dock="float"][data-initial-tab="logs"] #t-logs .tb-label,html[data-dock="float"][data-initial-tab="settings"] #t-settings .tb-label{display:inline!important;white-space:nowrap}
+  html[data-dock="float"][data-initial-tab="autos"] #t-autos .tb-ic,html[data-dock="float"][data-initial-tab="groups"] #t-groups .tb-ic,html[data-dock="float"][data-initial-tab="rules"] #t-rules .tb-ic,html[data-dock="float"][data-initial-tab="logs"] #t-logs .tb-ic,html[data-dock="float"][data-initial-tab="settings"] #t-settings .tb-ic{background:transparent!important;box-shadow:none!important}
+  html[data-dock="compact"][data-initial-tab="autos"] #t-autos .tb-ic,html[data-dock="compact"][data-initial-tab="groups"] #t-groups .tb-ic,html[data-dock="compact"][data-initial-tab="rules"] #t-rules .tb-ic,html[data-dock="compact"][data-initial-tab="logs"] #t-logs .tb-ic,html[data-dock="compact"][data-initial-tab="settings"] #t-settings .tb-ic{background:transparent!important;box-shadow:none!important}
+}
 @keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .page-head{margin:2px 2px 16px}
 .page-head h1{font-size:23px;font-weight:700;letter-spacing:-.3px;display:flex;align-items:center;gap:8px}
@@ -2502,6 +2534,21 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
 .cf-dshots{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .cf-dlog summary{font-size:11px;color:var(--dim);cursor:pointer}
 .cf-dstep{font-size:11px;line-height:1.6;color:var(--dim);white-space:pre-wrap;word-break:break-word}
+.cf-diag{margin:2px 0 10px;padding:10px 11px;border:1px solid var(--hair);border-radius:10px;background:var(--soft)}
+.cf-diag-top{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;font-size:11px;color:var(--dim);margin-bottom:7px}
+.cf-diag-top b{font-size:12px;color:var(--fg);font-weight:600}
+.cf-notes{display:flex;flex-direction:column;gap:5px;margin:0 0 8px;padding:0;list-style:none}
+.cf-note{display:flex;gap:7px;align-items:flex-start;font-size:12px;line-height:1.55;color:var(--fg)}
+.cf-note i{flex:none;width:6px;height:6px;margin-top:7px;border-radius:50%;background:var(--dim)}
+.cf-note.bad i{background:#e5484d}
+.cf-note.warn i{background:#e8a33d}
+.cf-note.ok i{background:#3fb950}
+.cf-note .s{font-size:10px;color:var(--dim);margin-left:4px}
+.cf-diag-actions{display:flex;gap:8px;flex-wrap:wrap}
+.cf-diag-actions button{font-size:11px;padding:5px 11px}
+.cf-diag-raw{margin-top:8px}
+.cf-diag-raw summary{font-size:11px;color:var(--dim);cursor:pointer}
+.cf-diag-raw div{font-size:11px;line-height:1.65;color:var(--dim);word-break:break-all;margin-top:5px}
 .cf-lightbox{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:16px}
 .cf-lightbox img{max-width:94vw;max-height:88vh;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
 .cf-lightbox-x{position:fixed;top:14px;right:16px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:22px;line-height:1;cursor:pointer}
@@ -4241,6 +4288,8 @@ label:hover input[type="checkbox"]:not(:checked):not(:disabled)+.tick{background
                 <div><label for="cfDpr">设备像素比（DPR）</label><input type="number" id="cfDpr" min="1" max="4" step="0.001" oninput="cfEnvEdited()"></div>
                 <div><button class="ghost" type="button" style="width:100%;min-height:44px" onclick="fitCfEnvToUA()">按 UA 匹配尺寸</button></div>
               </div>
+              <label class="check"><input type="checkbox" id="cfWebgl"> WebGL 伪装（软件渲染 + 常见显卡名，默认关闭）</label>
+              <div class="hint">开启后浏览器用 SwiftShader 提供 WebGL，并把显卡厂商/型号标成常见集显，页面读到的就不再是“没有 WebGL”或 SwiftShader。部分站点开了反而更容易被判异常，所以默认关闭，只给需要的任务单独开。</div>
               <div class="hint">时区固定跟随面板：<b id="cfPanelTz">加载中…</b>；语言固定 zh-CN。每条任务可以单独设置，互不影响。</div>
             </div>
           </details>
@@ -7748,28 +7797,52 @@ function stopThinking(el){
   el.classList.add('hidden');
   el.innerHTML='';
 }
-function goTab(t){
+function setTabVisualState(t){
+  ['overview','autos','groups','rules','logs','settings'].forEach(x=>{
+    const panel=document.getElementById('tab-'+x),button=document.getElementById('t-'+x);
+    if(panel)panel.classList.toggle('act',x===t);
+    if(button)button.classList.toggle('act',x===t);
+  });
+}
+function goTabWithOptions(t,opts){
+  opts=opts||{};
   if(t!=='settings')closeSettingsDetail();
   activeTab=t;
   try{localStorage.setItem('tgp_active_tab',t)}catch(e){}
-  ['overview','autos','groups','rules','logs','settings'].forEach(x=>{
-    $('#tab-'+x).classList.toggle('act',x===t);
-    $('#t-'+x).classList.toggle('act',x===t);
-  });
+  if(!opts.visualOnly)document.documentElement.dataset.tabSwitching='1';
+  setTabVisualState(t);
+  if(!opts.visualOnly){
+    const bar=document.querySelector('.tabbar');
+    if(bar)void bar.offsetWidth;
+    requestAnimationFrame(()=>{delete document.documentElement.dataset.tabSwitching});
+  }
+  if(opts.visualOnly)return;
   if(t==='autos'){loadAutos();loadCf();loadEmbyAccounts();enhanceNumberFields();renderAutoHub()}
   if(t==='groups')loadDialogs();
   if(t==='logs'){clearAutofilledLogSearch();loadLogs();loadActivityCenter()}
   if(t==='overview')maybeLoadDashboard(true);
   if(t==='settings'){renderTgCard();loadUpd(false);loadUpdateHistory();loadDockerRepair();loadGithubToken();loadPeople();enhanceNumberFields();loadSettingsHub()}
 }
-function restoreActiveTab(){
+function goTab(t){
+  goTabWithOptions(t);
+}
+function restoreActiveTab(visualOnly){
   try{
     const savedTab=localStorage.getItem('tgp_active_tab');
-    if(['overview','autos','groups','rules','logs','settings'].includes(savedTab)&&savedTab!==activeTab)goTab(savedTab);
+    if(!['overview','autos','groups','rules','logs','settings'].includes(savedTab))return;
+    // 脚本位于页面主体之前时，等 DOM 出现后只切视觉，不提前触发网络请求。
+    if(!document.getElementById('tab-'+savedTab)){
+      if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>restoreActiveTab(visualOnly),{once:true});
+      return;
+    }
+    if(savedTab!==activeTab)goTabWithOptions(savedTab,{visualOnly:!!visualOnly});
+    else if(visualOnly)setTabVisualState(savedTab);
+    // 首屏预览 CSS 只用于应用脚本接管前；之后完全交回现有 .act 样式。
+    document.documentElement.removeAttribute('data-initial-tab');
   }catch(e){}
 }
-// 先同步切换界面，避免慢网络下短暂显示总览；bootstrap 完成后会再次校准。
-restoreActiveTab();
+// DOM 就绪后立即切换高亮和内容；bootstrap 末尾再正式加载目标页数据。
+restoreActiveTab(true);
 function foldToggle(el){
   const fold=el.closest('.fold'),open=fold.classList.toggle('open');
   el.setAttribute('aria-expanded',open?'true':'false');
@@ -10150,6 +10223,7 @@ function renderCf(){
           <div class="s" style="font-size:10px">${esc(t.bot)} · ${driver} · ${t.auto?('自动 '+esc(t.run_at||'08:30')+'–'+esc(t.run_end||'09:00')):'手动'} · 按钮「${esc(t.btn_chain||t.btn_kw)}」${t.confirm?('→「'+esc(t.confirm)+'」'):''}</div>
           <div class="s" style="font-size:10px">浏览器：${esc(cfEnvCompact(t))}</div>
           <div class="s" style="font-size:10px">${when} ${state}${detail?(' · '+esc(detail)):''}</div>
+          ${l.diag&&l.diag.line?('<div class="s" style="font-size:10px">诊断：'+esc(l.diag.line)+'</div>'):''}
         </div>
         <button type="button" class="cf-exp" data-cf-action="detail" data-cf-id="${esc(t.id)}" aria-expanded="false" aria-label="展开最近一次详情"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
       </div>
@@ -10158,11 +10232,12 @@ function renderCf(){
         <button type="button" class="ghost" data-cf-action="probe" data-cf-id="${esc(t.id)}" ${cfBusy?'disabled':''}>只取地址</button>
         <button type="button" class="ghost" data-cf-action="edit" data-cf-id="${esc(t.id)}">编辑</button>
         <details class="auto-more"><summary aria-label="更多操作">更多</summary><div class="auto-more-pop">
-          <button type="button" data-cf-action="aidiag" data-cf-id="${esc(t.id)}">AI 排障</button>
+          <button type="button" data-cf-action="aidiag" data-cf-id="${esc(t.id)}">AI 排错</button>
+          <button type="button" data-cf-action="diag" data-cf-id="${esc(t.id)}">导出诊断</button>
           <button type="button" class="danger" data-cf-action="delete" data-cf-id="${esc(t.id)}">删除</button>
         </div></details>
       </div>
-      <div class="cf-detail hidden" data-cf-detail="${esc(t.id)}">${cfDetailHtml(l)}</div>
+      <div class="cf-detail hidden" data-cf-detail="${esc(t.id)}">${cfDetailHtml(l,t.id)}</div>
       <div class="cf-ai" id="cfAi${esc(t.id)}" ${cfAiCache[String(t.id)]?'':'hidden'}>${cfAiCache[String(t.id)]||''}</div>
     </div>`;
   }).join('');
@@ -10183,6 +10258,7 @@ function renderCf(){
     if(action==='run')runCf(id,false,btn);
     else if(action==='probe')runCf(id,true,btn);
     else if(action==='aidiag')diagnoseCf(id,btn);
+    else if(action==='diag')exportCfDiag(id);
     else if(action==='apply')applyCfSuggestion(id,btn.dataset.cfField);
     else if(action==='detail')cfToggleDetail(id);
     else if(action==='edit')openCfForm(id);
@@ -10190,7 +10266,7 @@ function renderCf(){
   };
   box.querySelectorAll('[data-ai-chat]').forEach(aiChatRefresh);
 }
-function cfDetailHtml(l){
+function cfDetailHtml(l,id){
   l=l||{};
   if(!l.ts)return '<div class="hint">这个目标还没有执行记录。</div>';
   const head=(l.ok?'<span class="tag ok">成功</span>':'<span class="tag off">失败</span>')+
@@ -10201,7 +10277,60 @@ function cfDetailHtml(l){
     `<figure class="cf-shot"><img src="${esc(u)}" alt="${cfShotLabel(u)}" loading="lazy" onclick="cfShotOpen('${esc(u)}')" onerror="cfShotFail(this)"><figcaption>${cfShotLabel(u)}</figcaption></figure>`
   ).join('')+'</div>'):'<div class="hint">这次没有截图。</div>';
   const steps=(l.steps||[]).map(x=>`<div class="cf-dstep">[${esc(String(x.t||''))}] ${esc(String(x.msg||''))}</div>`).join('');
-  return '<div class="cf-dhead">'+head+'</div>'+text+shots+(steps?('<details class="cf-dlog"><summary>执行步骤（'+l.steps.length+' 条）</summary>'+steps+'</details>'):'');
+  return '<div class="cf-dhead">'+head+'</div>'+text+cfDiagHtml(l.diag,id)+shots+(steps?('<details class="cf-dlog"><summary>执行步骤（'+l.steps.length+' 条）</summary>'+steps+'</details>'):'');
+}
+// 诊断只负责“说人话”：技术细节折叠在最后，原始日志仍然在日志文件里。
+function cfDiagHtml(d,id){
+  d=d||{};
+  const notes=Array.isArray(d.notes)?d.notes:[];
+  if(!notes.length&&!d.line)return '';
+  const labels={bad:'问题',warn:'注意',ok:'正常',info:'说明'};
+  const rows=notes.map(n=>`<li class="cf-note ${esc(n.level||'info')}"><i></i><div>${esc(n.text||'')}</div></li>`).join('');
+  const f=d.facts||{},ts=d.turnstile||{};
+  const raw=[
+    f.ua?('UA：'+f.ua):'',
+    f.platform?('系统：'+f.platform):'',
+    f.webglRenderer?('显卡：'+f.webglRenderer):'',
+    f.tz?('时区：'+f.tz):'',
+    (typeof f.webdriver==='boolean')?('webdriver：'+(f.webdriver?'true':'false')):'',
+    f.plugins!==undefined?('插件数：'+f.plugins):'',
+    ts.clicks?('点击次数：'+ts.clicks):'',
+    ts.token?('token 长度：'+ts.token):'',
+    ts.clearance?'已拿到 cf_clearance':''
+  ].filter(Boolean).join('\n');
+  return '<div class="cf-diag">'+
+    '<div class="cf-diag-top"><b>这次卡在哪</b>'+(d.line?('<span>'+esc(d.line)+'</span>'):'')+'</div>'+
+    (rows?('<ul class="cf-notes">'+rows+'</ul>'):'')+
+    '<div class="cf-diag-actions">'+
+      '<button type="button" class="ghost" data-cf-action="diag" data-cf-id="'+esc(String(id||''))+'">导出诊断</button>'+
+      '<button type="button" class="ghost" data-cf-action="aidiag" data-cf-id="'+esc(String(id||''))+'">AI 排错</button>'+
+    '</div>'+
+    (raw?('<details class="cf-diag-raw"><summary>技术信息（给开发者看）</summary><div>'+esc(raw)+'</div></details>'):'')+
+  '</div>';
+}
+async function exportCfDiag(id){
+  const key=String(id);
+  if(!key){toast('缺少目标',1);return}
+  const path='/api/cf/'+encodeURIComponent(key)+'/diag.zip';
+  try{
+    const headers={};
+    if(accountScoped(path))headers['X-Account-ID']=accountContext().id||'default';
+    const r=await fetch(path,{headers});
+    if(!r.ok){
+      let msg='导出失败';
+      try{const d=await r.json();msg=d.detail||d.error||msg}catch(e){}
+      toast(msg,1);return;
+    }
+    const blob=await r.blob();
+    const cd=r.headers.get('content-disposition')||'';
+    const hit=/filename="([^"]+)"/.exec(cd);
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;a.download=hit?hit[1]:('cf-diag-'+key+'.zip');
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),5000);
+    toast('诊断包已导出');
+  }catch(e){toast('导出失败：'+(e&&e.message?e.message:e),1)}
 }
 function cfAiHtml(id){
   const data=cfAiSuggestions[String(id)]||{analysis:'',suggestions:[],chat_id:''};
@@ -10282,7 +10411,8 @@ function cfEnvOf(t){
     viewport_mode:t.viewport_mode==='on'?'on':'off',
     viewport_width:Number(t.viewport_width||d.viewport_width),viewport_height:Number(t.viewport_height||d.viewport_height),
     is_mobile:!!t.is_mobile,has_touch:!!t.has_touch,
-    device_scale_factor:Number(t.device_scale_factor||d.device_scale_factor)
+    device_scale_factor:Number(t.device_scale_factor||d.device_scale_factor),
+    webgl_spoof:t.webgl_spoof==='on'?'on':'off'
   };
 }
 function fillCfEnvForm(t){
@@ -10298,6 +10428,7 @@ function fillCfEnvForm(t){
   $('#cfMobile').checked=env.is_mobile;
   $('#cfTouch').checked=env.has_touch;
   $('#cfDpr').value=env.device_scale_factor;
+  $('#cfWebgl').checked=env.webgl_spoof==='on';
   syncCfViewportFields();
 }
 function renderCfEnvPresetOptions(){
@@ -10314,7 +10445,7 @@ function cfEnvCompact(t){
   const label=key==='custom'?'自定义':cfEnvLabel(key);
   const w=Number(t.screen_width||cfEnvDefaults().screen_width),h=Number(t.screen_height||cfEnvDefaults().screen_height);
   const vp=t.viewport_mode==='on'?('VP '+Number(t.viewport_width||w)+'×'+Number(t.viewport_height||h)):'VP 关';
-  return label+' · '+w+'×'+h+' · '+vp;
+  return label+' · '+w+'×'+h+' · '+vp+(t.webgl_spoof==='on'?' · WebGL':'');
 }
 function renderCfEnvSummary(){
   const key=$('#cfEnvPreset')?.value||'current';
@@ -10555,6 +10686,7 @@ async function saveCfTarget(){
     is_mobile:$('#cfMobile').checked,
     has_touch:$('#cfTouch').checked,
     device_scale_factor:dpr,
+    webgl_spoof:$('#cfWebgl').checked?'on':'off',
     run_at:$('#cfRunAt').value.trim()||'08:30',
     run_end:$('#cfRunEnd').value.trim()||'09:00',
     auto:$('#cfAuto').checked
@@ -14895,9 +15027,11 @@ async function sendTgCode(){
       tgLoginAccountId=c.id;
       tgBeginBusy('正在发送验证码…');
     }
-    await api('/api/tg/send_code',{method:'POST',body:JSON.stringify({phone}),_account:c});
+    const sd=await api('/api/tg/send_code',{method:'POST',body:JSON.stringify({phone}),_account:c});
     if(!isCurrentAccount(c))return;
-    tgPhase='code_sent'; tgCodeDraft=''; toast('验证码已发送，请优先查看 Telegram 客户端（不一定是短信）');
+    tgPhase='code_sent'; tgCodeDraft='';
+    if(sd&&sd.session_reset)toast('旧会话已被 Telegram 作废，已备份并重置，正在用新会话登录');
+    toast('验证码已发送，请优先查看 Telegram 客户端（不一定是短信）');
     setTimeout(()=>{if(!isCurrentAccount(c))return;const f=$('#tgCode');if(f)f.focus()},80);
   }catch(e){if(isCurrentAccount(c))toast(e.message,1)}
   finally{tgEndBusy(c)}
@@ -18696,7 +18830,7 @@ async function bootstrap(){
   autoCheckVersion();
   resumeUpdateWatch();
   // 初始化和数据加载结束后再次校准，防止登录流程覆盖所选主导航。
-  restoreActiveTab();
+  restoreActiveTab(false);
   if(bootstrapTimer)clearInterval(bootstrapTimer);
   bootstrapTimer=setInterval(pollVisibleState,5000);
 }
@@ -18814,6 +18948,8 @@ bootstrap();
     function skin(cb){
       try{
         if(!cb||cb.type!=='checkbox'||cb.__tick)return;
+        var existing=cb.nextElementSibling;
+        if(existing&&existing.classList.contains('tick')){cb.__tick=existing;return}
         var t=document.createElement('span');
         t.className='tick';t.setAttribute('aria-hidden','true');
         cb.insertAdjacentElement('afterend',t);cb.__tick=t;
