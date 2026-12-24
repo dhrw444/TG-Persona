@@ -78,6 +78,30 @@ BUILTIN_TEMPLATES = [
     ("lenna", "Lenna", "Lenna", "1.0.18", "iPhone", "Lenna/1.0.18"),
 ]
 
+# 只自动检测 App Store 仍公开可查的 iOS 客户端；Forward 已下架，保持固定。
+APP_STORE_IOS_TEMPLATES = (
+    ("senplayer", "6443975850"),
+    ("eplayerx", "6747369377"),
+    ("rex", "6801583759"),
+    ("lenna", "6502967807"),
+)
+APP_STORE_IOS_IDS = dict(APP_STORE_IOS_TEMPLATES)
+# Android 内置模板按 Google Play 包名查当前版本，同样只升不降。
+GOOGLE_PLAY_ANDROID_TEMPLATES = (
+    ("hills", "com.mountains.hills"),
+    ("yamby", "com.hush.yamby"),
+    ("capyplayer", "com.feifeiduck.capyplayer"),
+)
+GOOGLE_PLAY_ANDROID_IDS = dict(GOOGLE_PLAY_ANDROID_TEMPLATES)
+APP_STORE_VERSION_INTERVAL_SEC = 15 * 86400
+APP_STORE_VERSION_RETRY_SEC = 6 * 3600
+APP_STORE_LOOKUP_URL = "https://itunes.apple.com/lookup?id=%s&country=cn"
+GOOGLE_PLAY_LOOKUP_URL = "https://play.google.com/store/apps/details?id=%s&hl=en_US&gl=US"
+GOOGLE_PLAY_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
 # 真机名与各客户端自己的设备代号。模板只展示真机名，写入请求时再按当前软件换代号。
 ANDROID_DEVICE_MODELS = (
     {"name": "vivo X500 Pro", "android": "17", "hills": "PD2608",
@@ -222,6 +246,15 @@ CREATE TABLE IF NOT EXISTS emby_templates (
     device TEXT NOT NULL DEFAULT '', ua TEXT NOT NULL DEFAULT '',
     device_id TEXT NOT NULL DEFAULT '', builtin INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS emby_template_version_checks (
+    key TEXT PRIMARY KEY,
+    store_version TEXT NOT NULL DEFAULT '',
+    applied_version TEXT NOT NULL DEFAULT '',
+    checked_at INTEGER NOT NULL DEFAULT 0,
+    success_at INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS emby_accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL DEFAULT '', icon_url TEXT NOT NULL DEFAULT '',
@@ -232,6 +265,7 @@ CREATE TABLE IF NOT EXISTS emby_accounts (
     client TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '',
     version TEXT NOT NULL DEFAULT '', ua TEXT NOT NULL DEFAULT '',
     device_id TEXT NOT NULL DEFAULT '', template_key TEXT NOT NULL DEFAULT '',
+    version_mode TEXT NOT NULL DEFAULT 'custom',
     mode TEXT NOT NULL DEFAULT 'play', enabled INTEGER NOT NULL DEFAULT 1,
     interval_days REAL NOT NULL DEFAULT 3, stream_cap_mb INTEGER NOT NULL DEFAULT 400,
     clean_userdata INTEGER NOT NULL DEFAULT 0, notify_mode TEXT NOT NULL DEFAULT 'all',
@@ -514,6 +548,17 @@ _JOB_QUEUE_COLS = (
 )
 
 
+def _ensure_account_version_cols(db) -> None:
+    """老库补 version_mode：已有任务默认自定义，保持原来的版本号不被模板改走。"""
+    try:
+        have = {row[1] for row in db.execute("PRAGMA table_info(emby_accounts)").fetchall()}
+        if "version_mode" not in have:
+            db.execute("ALTER TABLE emby_accounts ADD COLUMN version_mode TEXT NOT NULL DEFAULT 'custom'")
+        db.commit()
+    except Exception:
+        log.warning("观看任务版本号模式字段迁移失败", exc_info=True)
+
+
 def _ensure_account_watch_cols(db) -> None:
     """老库补列：下一次观看来源；默认 latest，老任务行为完全不变。"""
     try:
@@ -642,26 +687,363 @@ def new_device_id() -> str:
     return str(uuid.uuid4())
 
 
+# ---------------------------------------------------------------- 应用商店版本检测
+_APP_VERSION_RE = re.compile(r"^\d+(?:\.\d+){0,3}$")
+_GOOGLE_PLAY_META_PATTERNS = (
+    re.compile(r'<meta[^>]+itemprop=["\']softwareVersion["\'][^>]+content=["\']([^"\']+)["\']', re.I),
+    re.compile(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+itemprop=["\']softwareVersion["\']', re.I),
+)
+_GOOGLE_PLAY_SDK_VERSION_RE = re.compile(r'\[\[\["([0-9][0-9A-Za-z._-]{1,30})"\]\],\[\[\[\d+\]\]')
+
+
+def version_sort_key(value: str) -> tuple:
+    text = str(value or "").strip()
+    if not _APP_VERSION_RE.match(text):
+        raise ValueError("版本号格式无效")
+    parts = [int(piece) for piece in text.split(".")]
+    while len(parts) < 4:
+        parts.append(0)
+    return tuple(parts[:4])
+
+
+def compare_versions(left: str, right: str) -> int:
+    a, b = version_sort_key(left), version_sort_key(right)
+    return (a > b) - (a < b)
+
+
+def builtin_ua_for_version(key: str, version: str, fallback_ua: str = "") -> str:
+    """按每个客户端自己的 UA 格式只替换版本号，其它字符原样保留。"""
+    key = str(key or "").strip().lower()
+    version = str(version or "").strip()
+    if not version:
+        return str(fallback_ua or "")
+    patterns = {
+        "senplayer": "SenPlayer/%s",
+        "eplayerx": "EPlayerX/%s (iPhone;iOS 27.3; Apple)",
+        "rex": "Rex-Standard/%s",
+        "lenna": "Lenna/%s",
+        "hills": "Hills/%s (android; 17)",
+        "yamby": "Yamby/%s(Android)",
+        "capyplayer": "CapyPlayer/%s",
+    }
+    if key in ("hills", "yamby", "capyplayer") and fallback_ua:
+        updated = replace_ua_version(str(fallback_ua), version)
+        if updated and updated != str(fallback_ua):
+            return updated
+    pattern = patterns.get(key)
+    if not pattern:
+        return str(fallback_ua or "")
+    return pattern % version
+
+
+def _app_store_state(db, key: str) -> dict:
+    row = db.execute("SELECT * FROM emby_template_version_checks WHERE key=?", (key,)).fetchone()
+    if not row:
+        return {"key": key, "store_version": "", "applied_version": "",
+                "checked_at": 0, "success_at": 0, "status": "", "error": ""}
+    return dict(row)
+
+
+def _app_store_state_map(db) -> dict:
+    try:
+        rows = db.execute("SELECT * FROM emby_template_version_checks").fetchall()
+    except sqlite3.Error:
+        return {}
+    return {str(row["key"]): dict(row) for row in rows}
+
+
+def _store_source_for(key: str) -> tuple:
+    key = str(key or "").strip()
+    if key in GOOGLE_PLAY_ANDROID_IDS:
+        return "google_play", GOOGLE_PLAY_ANDROID_IDS[key]
+    if key in APP_STORE_IOS_IDS:
+        return "app_store", APP_STORE_IOS_IDS[key]
+    return "", ""
+
+
+def parse_app_store_version(payload, expected_id) -> str:
+    if not isinstance(payload, dict):
+        raise ValueError("App Store 返回格式异常")
+    for item in payload.get("results") or []:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("trackId") or "") != str(expected_id):
+            continue
+        version = str(item.get("version") or "").strip()
+        version_sort_key(version)
+        return version
+    raise ValueError("App Store 未返回匹配的版本号")
+
+
+def parse_google_play_version(html, expected_package: str = "") -> str:
+    """从 Google Play 应用详情页提取当前版本号。"""
+    text = str(html or "")
+    if not text.strip():
+        raise ValueError("Google Play 返回为空")
+    candidates = []
+    for pattern in _GOOGLE_PLAY_META_PATTERNS:
+        match = pattern.search(text)
+        if match:
+            candidates.append(match.group(1))
+    match = _GOOGLE_PLAY_SDK_VERSION_RE.search(text)
+    if match:
+        candidates.append(match.group(1))
+    for candidate in candidates:
+        version = str(candidate or "").strip()
+        try:
+            version_sort_key(version)
+        except ValueError:
+            continue
+        if expected_package and expected_package not in text:
+            raise ValueError("Google Play 返回的应用不匹配")
+        return version
+    raise ValueError("Google Play 未返回匹配的版本号")
+
+
+def is_cancellation_error(error) -> bool:
+    """识别任务取消：httpx/anyio 的取消可能被包进 ExceptionGroup。"""
+    if isinstance(error, asyncio.CancelledError):
+        return True
+    nested = getattr(error, "exceptions", None)
+    if isinstance(nested, tuple) and any(is_cancellation_error(item) for item in nested):
+        return True
+    try:
+        task = asyncio.current_task()
+    except RuntimeError:
+        task = None
+    return bool(task is not None and task.cancelling())
+
+
+async def fetch_app_store_version(app_id: str) -> str:
+    if httpx is None:
+        raise RuntimeError("缺少 httpx 依赖")
+    url = APP_STORE_LOOKUP_URL % str(app_id)
+    async with httpx.AsyncClient(
+            timeout=httpx.Timeout(10.0), follow_redirects=True,
+            headers={"User-Agent": "TG-Persona-AppStoreVersion/1"}) as client:
+        response = await client.get(url)
+        response.raise_for_status()
+        return parse_app_store_version(response.json(), app_id)
+
+
+async def fetch_google_play_version(package_id: str) -> str:
+    if httpx is None:
+        raise RuntimeError("缺少 httpx 依赖")
+    url = GOOGLE_PLAY_LOOKUP_URL % quote(str(package_id), safe=".")
+    headers = {
+        "User-Agent": GOOGLE_PLAY_USER_AGENT,
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+    async with httpx.AsyncClient(
+            timeout=httpx.Timeout(15.0), follow_redirects=True,
+            headers=headers) as client:
+        response = await client.get(url)
+        response.raise_for_status()
+        return parse_google_play_version(response.text, str(package_id))
+
+
+def version_check_summary(db) -> dict:
+    states = _app_store_state_map(db)
+    items = []
+    last_checked_at = 0
+    last_success_at = 0
+    entries = [(key, "app_store", app_id, "app_store_id")
+               for key, app_id in APP_STORE_IOS_TEMPLATES]
+    entries += [(key, "google_play", package_id, "package_id")
+                for key, package_id in GOOGLE_PLAY_ANDROID_TEMPLATES]
+    for key, source, source_id, id_field in entries:
+        state = states.get(key) or {}
+        checked_at = _as_int(state.get("checked_at"))
+        success_at = _as_int(state.get("success_at"))
+        last_checked_at = max(last_checked_at, checked_at)
+        last_success_at = max(last_success_at, success_at)
+        items.append({
+            "key": key,
+            "source": source,
+            "source_id": source_id,
+            id_field: source_id,
+            "store_version": str(state.get("store_version") or ""),
+            "applied_version": str(state.get("applied_version") or ""),
+            "checked_at": checked_at,
+            "success_at": success_at,
+            "status": str(state.get("status") or ""),
+            "error": str(state.get("error") or ""),
+        })
+    return {
+        "interval_days": APP_STORE_VERSION_INTERVAL_SEC // 86400,
+        "last_checked_at": last_checked_at,
+        "last_success_at": last_success_at,
+        "items": items,
+    }
+
+
+async def _refresh_store_templates(db, templates, *, source: str, store_name: str,
+                                   force: bool, now: int, fetcher) -> list:
+    """对一组内置模板检查商店版本：只升不降，请求失败不覆盖模板。"""
+    results = []
+    for key, app_id in templates:
+        state = _app_store_state(db, key)
+        checked_at = _as_int(state.get("checked_at"))
+        success_at = _as_int(state.get("success_at"))
+        due = bool(force) or (
+            (not success_at or now - success_at >= APP_STORE_VERSION_INTERVAL_SEC)
+            and (not checked_at or now - checked_at >= APP_STORE_VERSION_RETRY_SEC)
+        )
+        if not due:
+            continue
+        try:
+            remote = str(await fetcher(app_id) or "").strip()
+            version_sort_key(remote)
+        except Exception as error:
+            if is_cancellation_error(error):
+                raise asyncio.CancelledError from None
+            message = (str(error) or error.__class__.__name__)[:300]
+            db.execute(
+                "INSERT INTO emby_template_version_checks"
+                "(key,store_version,applied_version,checked_at,success_at,status,error) "
+                "VALUES(?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET "
+                "store_version=excluded.store_version, applied_version=excluded.applied_version, "
+                "checked_at=excluded.checked_at, success_at=excluded.success_at, "
+                "status=excluded.status, error=excluded.error",
+                (key, str(state.get("store_version") or ""),
+                 str(state.get("applied_version") or ""), now, success_at, "error", message),
+            )
+            db.commit()
+            row = db.execute(
+                "SELECT name, version FROM emby_templates WHERE key=? AND builtin=1", (key,)
+            ).fetchone()
+            results.append({
+                "key": key,
+                "name": str(row["name"]) if row else key,
+                "source": source,
+                "ok": False,
+                "status": "error",
+                "store_version": str(state.get("store_version") or ""),
+                "template_version": str(row["version"]) if row else "",
+                "error": message,
+            })
+            continue
+
+        tpl = db.execute(
+            "SELECT name, version, ua FROM emby_templates WHERE key=? AND builtin=1", (key,)
+        ).fetchone()
+        baseline = next((item for item in BUILTIN_TEMPLATES if item[0] == key), None)
+        current = str(tpl["version"]) if tpl else (baseline[3] if baseline else "")
+        try:
+            cmp = compare_versions(remote, current)
+        except ValueError:
+            current = baseline[3] if baseline else current
+            cmp = compare_versions(remote, current)
+
+        applied = str(state.get("applied_version") or "")
+        template_version = current
+        if cmp > 0:
+            new_ua = builtin_ua_for_version(key, remote, str(tpl["ua"]) if tpl else "")
+            if tpl:
+                db.execute(
+                    "UPDATE emby_templates SET version=?, ua=?, device_id='' "
+                    "WHERE key=? AND builtin=1", (remote, new_ua, key)
+                )
+                _sync_follow_accounts(db, key)
+            applied = remote
+            template_version = remote
+            status = "updated"
+            log.info("%s 内置模板版本已更新：%s %s -> %s", store_name, key, current, remote)
+        elif cmp == 0:
+            status = "latest"
+        else:
+            status = "behind"
+
+        db.execute(
+            "INSERT INTO emby_template_version_checks"
+            "(key,store_version,applied_version,checked_at,success_at,status,error) "
+            "VALUES(?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET "
+            "store_version=excluded.store_version, applied_version=excluded.applied_version, "
+            "checked_at=excluded.checked_at, success_at=excluded.success_at, "
+            "status=excluded.status, error=excluded.error",
+            (key, remote, applied, now, now, status, ""),
+        )
+        db.commit()
+        results.append({
+            "key": key,
+            "name": str(tpl["name"]) if tpl else key,
+            "source": source,
+            "ok": True,
+            "status": status,
+            "store_version": remote,
+            "template_version": template_version,
+            "error": "",
+        })
+    return results
+
+
+async def refresh_app_store_versions(db, *, force: bool = False,
+                                     now: Optional[int] = None, fetcher=None) -> dict:
+    """检查 iOS 内置模板的 App Store 当前版本；只升不降，失败不覆盖模板。"""
+    now = int(now if now is not None else _now())
+    results = await _refresh_store_templates(
+        db, APP_STORE_IOS_TEMPLATES, source="app_store", store_name="App Store",
+        force=force, now=now, fetcher=fetcher or fetch_app_store_version)
+    return {"checked_at": now, "results": results, "summary": version_check_summary(db)}
+
+
+async def refresh_google_play_versions(db, *, force: bool = False,
+                                       now: Optional[int] = None, fetcher=None) -> dict:
+    """检查 Android 内置模板的 Google Play 当前版本；只升不降，失败不覆盖模板。"""
+    now = int(now if now is not None else _now())
+    results = await _refresh_store_templates(
+        db, GOOGLE_PLAY_ANDROID_TEMPLATES, source="google_play", store_name="Google Play",
+        force=force, now=now, fetcher=fetcher or fetch_google_play_version)
+    return {"checked_at": now, "results": results, "summary": version_check_summary(db)}
+
+
+async def refresh_store_versions(db, *, force: bool = False, now: Optional[int] = None,
+                                 app_store_fetcher=None, google_play_fetcher=None) -> dict:
+    """同时检查 iOS App Store 与 Android Google Play 的内置模板版本。"""
+    now = int(now if now is not None else _now())
+    ios, android = await asyncio.gather(
+        refresh_app_store_versions(db, force=force, now=now, fetcher=app_store_fetcher),
+        refresh_google_play_versions(db, force=force, now=now, fetcher=google_play_fetcher))
+    return {
+        "checked_at": now,
+        "results": list(ios.get("results") or []) + list(android.get("results") or []),
+        "summary": version_check_summary(db),
+    }
+
+
 def init_schema(db) -> None:
     """建表 + 播种内置身份模板（幂等，不覆盖用户改过的自定义模板）"""
     db.executescript(SCHEMA_SQL)
     _ensure_account_duration_cols(db)
     _ensure_account_cap_cols(db)
     _ensure_account_task_option_cols(db)
+    _ensure_account_version_cols(db)
     _ensure_account_watch_cols(db)
     _ensure_account_icon_cols(db)
     _ensure_account_proxy_cols(db)
     _ensure_job_target_cols(db)
     _ensure_job_queue_cols(db)
     _migrate_per_task_config(db)
-    for key, name, client, version, device, ua in BUILTIN_TEMPLATES:
+    for key, name, client, base_version, device, base_ua in BUILTIN_TEMPLATES:
+        version, ua = base_version, base_ua
+        try:
+            check = db.execute(
+                "SELECT applied_version FROM emby_template_version_checks WHERE key=?", (key,)
+            ).fetchone()
+            applied = str(check["applied_version"] or "") if check else ""
+            if applied and compare_versions(applied, base_version) > 0:
+                version = applied
+                ua = builtin_ua_for_version(key, version, base_ua)
+        except (sqlite3.Error, ValueError):
+            version, ua = base_version, base_ua
         db.execute(
             "INSERT OR IGNORE INTO emby_templates(key,name,client,version,device,ua,device_id,builtin) "
             "VALUES(?,?,?,?,?,?,?,1)",
             (key, name, client, version, device, ua, ""),
         )
-        # 老库里的内置模板也要跟上客户端版本；DeviceId 不写死在模板里，
-        # 每次套用/新建账号时再生成，避免所有账号共用同一个设备号。
+        # 老库里的内置模板也要跟上客户端版本；已自动升级的版本取基线/检测值中的
+        # 较高者，避免重启被硬编码基线降级。DeviceId 不写死在模板里，每次套用/
+        # 新建账号时再生成，避免所有账号共用同一个设备号。
         db.execute(
             "UPDATE emby_templates SET name=?, client=?, version=?, device=?, ua=?, device_id='' "
             "WHERE key=? AND builtin=1",
@@ -692,6 +1074,10 @@ def init_schema(db) -> None:
                 db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('emby_notify_all_v1','1')")
     except sqlite3.Error:
         pass
+    try:
+        _sync_all_follow_accounts(db)
+    except Exception:
+        log.warning("追新任务模板同步失败", exc_info=True)
     db.commit()
 
 
@@ -842,6 +1228,93 @@ def validate_profile(client: str, version: str, device: str, ua: str, device_id:
         return False, "Android 18 尚未发布，不能写入 UA"
 
     return True, ""
+
+
+VERSION_MODES = ("follow", "custom")
+
+
+def normalize_version_mode(value, default: str = "custom") -> str:
+    raw = str(value or "").strip().lower()
+    if raw in ("follow", "latest", "chase"):
+        return "follow"
+    if raw in ("custom", "manual", "fixed"):
+        return "custom"
+    return default if default in VERSION_MODES else "custom"
+
+
+def replace_ua_version(ua: str, version: str, old_version: str = "") -> str:
+    """只替换 UA 开头的客户端版本段，保留前后缀格式。"""
+    text = str(ua or "")
+    version = str(version or "").strip()
+    if not text or not version:
+        return text
+    match = re.match(r"^([^/\s]+)/([^\s;(]+)(.*)$", text, re.S)
+    if match:
+        return match.group(1) + "/" + version + match.group(3)
+    old_version = str(old_version or "").strip()
+    if old_version and old_version in text:
+        return text.replace(old_version, version, 1)
+    return text
+
+
+def template_ua_for_version(key: str, version: str, device: str,
+                            template_ua: str, template_version: str = "") -> str:
+    """按模板所属客户端的格式，把模板 UA 的版本号换成目标版本。"""
+    key = str(key or "").strip().lower()
+    version = str(version or "").strip()
+    if key in ("senplayer", "eplayerx", "rex", "lenna"):
+        return builtin_ua_for_version(key, version, template_ua)
+    if key == "hills" or str(template_ua or "").lstrip().lower().startswith("hills/"):
+        return hills_ua_for_device(version, device, template_ua)
+    return replace_ua_version(template_ua, version, template_version)
+
+
+def _sync_follow_accounts(db, template_key: str) -> int:
+    """把追新任务同步到当前模板版本；设备号、设备代号与登录状态保持不变。"""
+    key = str(template_key or "").strip()
+    if not key:
+        return 0
+    tpl_row = db.execute("SELECT * FROM emby_templates WHERE key=?", (key,)).fetchone()
+    if not tpl_row:
+        return 0
+    tpl = dict(tpl_row)
+    version = str(tpl.get("version") or "").strip()
+    client = str(tpl.get("client") or "").strip()
+    template_ua = str(tpl.get("ua") or "")
+    template_version = str(tpl.get("version") or "").strip()
+    if not version or not client:
+        return 0
+    rows = db.execute(
+        "SELECT * FROM emby_accounts WHERE template_key=? AND version_mode='follow'",
+        (key,)).fetchall()
+    changed = 0
+    for row in rows:
+        account = dict(row)
+        device = str(account.get("device") or "").strip()
+        new_ua = template_ua_for_version(key, version, device, template_ua, template_version)
+        ok, msg = validate_profile(client, version, device, new_ua,
+                                   str(account.get("device_id") or ""), template_key=key)
+        if not ok:
+            log.warning("追新任务 %s 无法同步模板 %s：%s", account.get("id"), key, msg)
+            continue
+        if (str(account.get("client") or "") == client
+                and str(account.get("version") or "") == version
+                and str(account.get("ua") or "") == new_ua):
+            continue
+        db.execute("UPDATE emby_accounts SET client=?, version=?, ua=? WHERE id=?",
+                   (client, version, new_ua, account["id"]))
+        changed += 1
+    return changed
+
+
+def _sync_all_follow_accounts(db) -> int:
+    rows = db.execute(
+        "SELECT DISTINCT template_key FROM emby_accounts "
+        "WHERE version_mode='follow' AND template_key!='' ORDER BY template_key").fetchall()
+    total = 0
+    for row in rows:
+        total += _sync_follow_accounts(db, str(row["template_key"]))
+    return total
 
 
 def build_headers(profile: dict, token: str = "", user_id: str = "") -> dict:
@@ -1670,10 +2143,24 @@ def save_config(db, patch: dict) -> dict:
 # ---------------------------------------------------------------- 模板
 def list_templates(db) -> List[dict]:
     rows = db.execute("SELECT * FROM emby_templates ORDER BY builtin DESC, name").fetchall()
+    states = _app_store_state_map(db)
     out = []
     for row in rows:
         item = dict(row)
         item.update(template_public_meta(item.get("key", "")))
+        state = states.get(str(item.get("key") or ""))
+        if state is not None:
+            source, source_id = _store_source_for(str(item.get("key") or ""))
+            item["version_check"] = {
+                "source": source or "app_store",
+                "source_id": source_id,
+                "store_version": str(state.get("store_version") or ""),
+                "applied_version": str(state.get("applied_version") or ""),
+                "checked_at": _as_int(state.get("checked_at")),
+                "success_at": _as_int(state.get("success_at")),
+                "status": str(state.get("status") or ""),
+                "error": str(state.get("error") or ""),
+            }
         out.append(item)
     return out
 
@@ -1695,6 +2182,7 @@ def save_template(db, payload: dict) -> dict:
                "name=excluded.name, client=excluded.client, version=excluded.version, "
                "device=excluded.device, ua=excluded.ua, device_id=excluded.device_id",
                (key, str(payload.get("name") or client)[:40], client, version, device, ua, device_id))
+    _sync_follow_accounts(db, key)
     db.commit()
     return dict(db.execute("SELECT * FROM emby_templates WHERE key=?", (key,)).fetchone())
 
@@ -1705,6 +2193,8 @@ def delete_template(db, key: str) -> None:
         raise ValueError("模板不存在")
     if row["builtin"]:
         raise ValueError("内置模板不可删除")
+    db.execute("UPDATE emby_accounts SET template_key='', version_mode='custom' "
+               "WHERE template_key=?", (key,))
     db.execute("DELETE FROM emby_templates WHERE key=?", (key,))
     db.commit()
 
@@ -1758,6 +2248,7 @@ def list_accounts(db) -> List[dict]:
     out = []
     for row in rows:
         data = public_account(row)
+        data["version_mode"] = normalize_version_mode(data.get("version_mode"), "custom")
         dur = account_duration(data)
         data["duration_mode"] = dur["mode"]
         data["duration"] = {"mode": dur["mode"], "min_sec": dur["dur_min_sec"],
@@ -1797,7 +2288,10 @@ def list_accounts(db) -> List[dict]:
 
 def get_account(db, account_id: int) -> Optional[dict]:
     row = db.execute("SELECT * FROM emby_accounts WHERE id=?", (account_id,)).fetchone()
-    return _row_dict(row)
+    data = _row_dict(row)
+    if data is not None:
+        data["version_mode"] = normalize_version_mode(data.get("version_mode"), "custom")
+    return data
 
 
 def _cap_payload(value) -> int:
@@ -1843,7 +2337,9 @@ def create_account(db, payload: dict) -> dict:
     base = _normalize_base(payload.get("base_url"))
     mode = payload.get("mode") if payload.get("mode") in ("play", "probe") else "play"
     template_key = str(payload.get("template_key") or "").strip()
-    profile = _profile_from_payload(db, payload, template_key)
+    version_mode = normalize_version_mode(payload.get("version_mode"), "follow") \
+        if template_key else "custom"
+    profile = _profile_from_payload(db, payload, template_key, version_mode=version_mode)
     interval = max(0.1, min(60, _as_float(payload.get("interval_days"), 3)))
     cap_mb = _cap_payload(payload.get("stream_cap_mb"))
     dur = duration_columns(payload)
@@ -1870,17 +2366,17 @@ def create_account(db, payload: dict) -> dict:
     enabled = payload.get("enabled") not in (0, False, "0")
     cur = db.execute(
         "INSERT INTO emby_accounts(name,icon_url,base_url,username,password,api_key,user_id,access_token,"
-        "client,device,version,ua,device_id,template_key,mode,enabled,interval_days,stream_cap_mb,"
+        "client,device,version,ua,device_id,template_key,version_mode,mode,enabled,interval_days,stream_cap_mb,"
         "clean_userdata,notify_mode,duration_mode,dur_min_sec,dur_max_sec,quota_days,quota_minutes,"
         "quota_mode,"
         "cap_windows,weak_net_mode,seek_mode,ending_action,proxy_node,watch_mode,watch_series_id,watch_series_name,"
         "next_run_at,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (name, icon_url, base, str(payload.get("username") or "").strip()[:120],
          str(payload.get("password") or ""), str(payload.get("api_key") or "").strip()[:400],
          str(payload.get("user_id") or "").strip()[:120], "",
          profile["client"], profile["device"], profile["version"], profile["ua"], profile["device_id"],
-         template_key, mode, 1 if enabled else 0,
+         template_key, version_mode, mode, 1 if enabled else 0,
          interval, cap_mb, 0 if ending in ("mark", "keep") else 1,
          payload.get("notify_mode") if payload.get("notify_mode") in ("all", "fail", "off") else "all",
          dur["duration_mode"], dur["dur_min_sec"], dur["dur_max_sec"],
@@ -1897,19 +2393,31 @@ def create_account(db, payload: dict) -> dict:
     return public_account(db.execute("SELECT * FROM emby_accounts WHERE id=?", (cur.lastrowid,)).fetchone())
 
 
-def _profile_from_payload(db, payload: dict, template_key: str, existing: dict = None) -> dict:
+def _profile_from_payload(db, payload: dict, template_key: str, existing: dict = None,
+                           version_mode: str = "custom") -> dict:
     existing = existing or {}
     if template_key:
         row = db.execute("SELECT * FROM emby_templates WHERE key=?", (template_key,)).fetchone()
         if not row:
             raise ValueError("身份模板不存在: %s" % template_key)
-        client, version = row["client"], row["version"]
-        # 模板锁 Client/Version/UA，Device 允许在模板内单独选；
-        # Hills 的 Android 版本必须跟着具体机型走，不能沿用模板默认值。
+        client = row["client"]
+        # 模板锁 Client；Device 允许在模板内单独选，Hills 的 Android 版本
+        # 必须跟着具体机型走。版本号按任务选择追新或自定义，自定义时只替换
+        # UA 的版本段，保持各客户端原有格式。
         device = str(payload.get("device") or "").strip() or row["device"]
-        ua = row["ua"]
-        if str(template_key).strip().lower() == "hills":
-            ua = hills_ua_for_device(version, device, ua)
+        mode = normalize_version_mode(version_mode, "custom")
+        if mode == "follow":
+            version = row["version"]
+        else:
+            version = str(payload.get("version") or "").strip()
+            if not version:
+                if (str(existing.get("template_key") or "").strip() == template_key
+                        and existing.get("version")):
+                    version = str(existing.get("version")).strip()
+                else:
+                    version = row["version"]
+        ua = template_ua_for_version(template_key, version, device,
+                                     str(row["ua"] or ""), str(row["version"] or ""))
         # 设备号属于账号，不属于模板：优先显式提交值，其次保留当前账号，
         # 再退到模板值/随机值。避免每次编辑 Sen 模板都把 DeviceId 换掉。
         device_id = (str(payload.get("device_id") or "").strip()
@@ -2014,22 +2522,39 @@ def update_account(db, account_id: int, payload: dict) -> dict:
         changes["ending_action"] = "keep"
         changes["clean_userdata"] = 0
 
-    profile_fields = ("client", "version", "device", "ua", "device_id", "template_key")
-    if payload.get("template_key"):
-        profile = _profile_from_payload(db, payload, str(payload["template_key"]), dict(row))
-        changes.update(profile)
-        changes["template_key"] = str(payload["template_key"])
-    elif any(field in payload for field in ("client", "version", "device", "ua", "device_id")):
-        client = str(payload.get("client") or row["client"]).strip()
-        version = str(payload.get("version") or row["version"]).strip()
-        device = str(payload.get("device") or row["device"]).strip()
-        ua = str(payload.get("ua") or row["ua"]).strip()
-        device_id = str(payload.get("device_id") or row["device_id"]).strip()
-        ok, msg = validate_profile(client, version, device, ua, device_id)
-        if not ok:
-            raise ValueError(msg)
-        changes.update({"client": client, "version": version, "device": device, "ua": ua,
-                        "device_id": device_id, "template_key": ""})
+    identity_fields = ("client", "version", "device", "ua", "device_id")
+    has_identity = bool(
+        "template_key" in payload or "version_mode" in payload
+        or any(field in payload for field in identity_fields))
+    if has_identity:
+        if "template_key" in payload:
+            template_key = str(payload.get("template_key") or "").strip()
+        else:
+            template_key = str(row["template_key"] or "").strip()
+        current_mode = normalize_version_mode(row["version_mode"], "custom")
+        if "version_mode" in payload:
+            version_mode = normalize_version_mode(payload.get("version_mode"), current_mode)
+        else:
+            version_mode = current_mode
+        if not template_key:
+            version_mode = "custom"
+        if template_key:
+            profile = _profile_from_payload(db, payload, template_key, dict(row),
+                                            version_mode=version_mode)
+            changes.update(profile)
+            changes["template_key"] = template_key
+            changes["version_mode"] = version_mode
+        else:
+            client = str(payload.get("client") or row["client"]).strip()
+            version = str(payload.get("version") or row["version"]).strip()
+            device = str(payload.get("device") or row["device"]).strip()
+            ua = str(payload.get("ua") or row["ua"]).strip()
+            device_id = str(payload.get("device_id") or row["device_id"]).strip()
+            ok, msg = validate_profile(client, version, device, ua, device_id)
+            if not ok:
+                raise ValueError(msg)
+            changes.update({"client": client, "version": version, "device": device, "ua": ua,
+                            "device_id": device_id, "template_key": "", "version_mode": "custom"})
     if not changes:
         return public_account(row)
     keys = list(changes)

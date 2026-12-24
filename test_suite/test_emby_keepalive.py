@@ -319,6 +319,489 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(merged["device_id"], "keep-device-2")
 
 
+class AppStoreVersionTests(unittest.TestCase):
+    def _versions(self):
+        return {
+            "6443975850": "6.4.1",
+            "6747369377": "10.0.24",
+            "6801583759": "1.2",
+            "6502967807": "1.0.18",
+        }
+
+    def _fetcher(self, versions, calls=None, errors=None):
+        async def fetch(app_id):
+            if calls is not None:
+                calls.append(app_id)
+            if errors and app_id in errors:
+                raise RuntimeError(errors[app_id])
+            return versions[app_id]
+        return fetch
+
+    def test_ua_formatters_only_change_version(self):
+        cases = {
+            "senplayer": ("6.4.2", "SenPlayer/6.4.2"),
+            "eplayerx": ("10.0.25", "EPlayerX/10.0.25 (iPhone;iOS 27.3; Apple)"),
+            "rex": ("1.3", "Rex-Standard/1.3"),
+            "lenna": ("1.0.19", "Lenna/1.0.19"),
+        }
+        for key, (version, expected) in cases.items():
+            self.assertEqual(ka.builtin_ua_for_version(key, version, "fallback"), expected)
+        self.assertEqual(ka.builtin_ua_for_version("forward", "2.0", "Forward-Standard/1.3.18"),
+                         "Forward-Standard/1.3.18")
+
+    def test_parse_app_store_version_matches_track_id(self):
+        payload = {"resultCount": 1, "results": [{"trackId": 6443975850, "version": "6.3.5"}]}
+        self.assertEqual(ka.parse_app_store_version(payload, "6443975850"), "6.3.5")
+        with self.assertRaises(ValueError):
+            ka.parse_app_store_version(payload, "1")
+        with self.assertRaises(ValueError):
+            ka.parse_app_store_version(
+                {"results": [{"trackId": 6443975850, "version": "6.4 beta"}]}, "6443975850")
+
+    def test_refresh_updates_only_newer_and_preserves_ua_format(self):
+        db = make_db()
+        now = 1_800_000_000
+        versions = self._versions()
+        versions.update({
+            "6443975850": "6.3.5",
+            "6747369377": "10.0.25",
+            "6801583759": "1.3",
+            "6502967807": "1.0.17",
+        })
+        out = asyncio.run(ka.refresh_app_store_versions(
+            db, now=now, fetcher=self._fetcher(versions)))
+        results = {item["key"]: item for item in out["results"]}
+        self.assertEqual(results["senplayer"]["status"], "behind")
+        self.assertEqual(results["eplayerx"]["status"], "updated")
+        self.assertEqual(results["rex"]["status"], "updated")
+        self.assertEqual(results["lenna"]["status"], "behind")
+        templates = {item["key"]: item for item in ka.list_templates(db)}
+        self.assertEqual((templates["senplayer"]["version"], templates["senplayer"]["ua"]),
+                         ("6.4.1", "SenPlayer/6.4.1"))
+        self.assertEqual((templates["eplayerx"]["version"], templates["eplayerx"]["ua"]),
+                         ("10.0.25", "EPlayerX/10.0.25 (iPhone;iOS 27.3; Apple)"))
+        self.assertEqual((templates["rex"]["version"], templates["rex"]["ua"]),
+                         ("1.3", "Rex-Standard/1.3"))
+        self.assertEqual((templates["lenna"]["version"], templates["lenna"]["ua"]),
+                         ("1.0.18", "Lenna/1.0.18"))
+        self.assertEqual(templates["eplayerx"]["device_id"], "")
+        self.assertEqual(templates["eplayerx"]["version_check"]["status"], "updated")
+        self.assertEqual(templates["senplayer"]["version_check"]["status"], "behind")
+        self.assertNotIn("version_check", templates["forward"])
+        # 重启后不能把自动升级过的版本退回硬编码基线。
+        ka.init_schema(db)
+        templates = {item["key"]: item for item in ka.list_templates(db)}
+        self.assertEqual(templates["eplayerx"]["version"], "10.0.25")
+        self.assertEqual(templates["rex"]["version"], "1.3")
+        # 商店后来返回更低版本时既不能降级模板，也不能在重启后降回基线。
+        versions["6747369377"] = "10.0.24"
+        asyncio.run(ka.refresh_app_store_versions(
+            db, force=True, now=now + 100, fetcher=self._fetcher(versions)))
+        ka.init_schema(db)
+        templates = {item["key"]: item for item in ka.list_templates(db)}
+        self.assertEqual(templates["eplayerx"]["version"], "10.0.25")
+        self.assertEqual(templates["eplayerx"]["ua"], "EPlayerX/10.0.25 (iPhone;iOS 27.3; Apple)")
+
+    def test_refresh_cadence_failure_retry_and_force(self):
+        db = make_db()
+        now = 1_800_000_000
+        versions = self._versions()
+        calls = []
+        asyncio.run(ka.refresh_app_store_versions(
+            db, now=now, fetcher=self._fetcher(versions, calls)))
+        self.assertEqual(len(calls), 4)
+        calls.clear()
+        asyncio.run(ka.refresh_app_store_versions(
+            db, now=now + 14 * 86400, fetcher=self._fetcher(versions, calls)))
+        self.assertEqual(calls, [])
+        asyncio.run(ka.refresh_app_store_versions(
+            db, now=now + 15 * 86400, fetcher=self._fetcher(versions, calls)))
+        self.assertEqual(len(calls), 4)
+        calls.clear()
+        rex_id = ka.APP_STORE_IOS_IDS["rex"]
+        asyncio.run(ka.refresh_app_store_versions(
+            db, now=now + 30 * 86400,
+            fetcher=self._fetcher(versions, calls, {rex_id: "App Store 超时"})))
+        self.assertEqual(len(calls), 4)
+        rex = {item["key"]: item for item in ka.list_templates(db)}["rex"]
+        self.assertEqual(rex["version"], "1.2")
+        self.assertEqual(rex["version_check"]["status"], "error")
+        self.assertIn("App Store 超时", rex["version_check"]["error"])
+        self.assertEqual(rex["version_check"]["success_at"], now + 15 * 86400)
+        calls.clear()
+        asyncio.run(ka.refresh_app_store_versions(
+            db, now=now + 30 * 86400 + 3600, fetcher=self._fetcher(versions, calls)))
+        self.assertEqual(calls, [])
+        asyncio.run(ka.refresh_app_store_versions(
+            db, now=now + 30 * 86400 + 6 * 3600, fetcher=self._fetcher(versions, calls)))
+        self.assertEqual(calls, [rex_id])
+        self.assertEqual({item["key"]: item for item in ka.list_templates(db)}["rex"]
+                         ["version_check"]["status"], "latest")
+        calls.clear()
+        asyncio.run(ka.refresh_app_store_versions(
+            db, force=True, now=now + 30 * 86400 + 6 * 3600 + 1,
+            fetcher=self._fetcher(versions, calls)))
+        self.assertEqual(len(calls), 4)
+
+    def test_refresh_rethrows_cancellation_inside_exception_group(self):
+        async def scenario():
+            db = make_db()
+            started = asyncio.Event()
+
+            async def fetch(_app_id):
+                started.set()
+                try:
+                    await asyncio.sleep(5)
+                except asyncio.CancelledError:
+                    # 模拟 httpx/anyio 把取消后的失败包成 ExceptionGroup。
+                    raise ExceptionGroup(
+                        "unhandled errors in a TaskGroup", [AssertionError("NO NETWORK")])
+
+            task = asyncio.create_task(
+                ka.refresh_app_store_versions(db, force=True, fetcher=fetch))
+            await started.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            return db
+
+        db = asyncio.run(scenario())
+        self.assertTrue(all(item["checked_at"] == 0
+                            for item in ka.version_check_summary(db)["items"]))
+
+
+
+class GooglePlayVersionTests(unittest.TestCase):
+    def _fetcher(self, versions, calls=None, errors=None):
+        async def fetch(package_id):
+            if calls is not None:
+                calls.append(package_id)
+            if errors and package_id in errors:
+                raise RuntimeError(errors[package_id])
+            return versions[package_id]
+        return fetch
+
+    def test_android_ua_formatters_only_change_version(self):
+        self.assertEqual(
+            ka.builtin_ua_for_version("hills", "1.13.0", "Hills/1.11.0 (android; 17)"),
+            "Hills/1.13.0 (android; 17)")
+        self.assertEqual(
+            ka.builtin_ua_for_version("yamby", "2.0.5.5", "Yamby/2.1.0.11(Android)"),
+            "Yamby/2.0.5.5(Android)")
+        self.assertEqual(
+            ka.builtin_ua_for_version("capyplayer", "1.2.1", "CapyPlayer/1.1.8"),
+            "CapyPlayer/1.2.1")
+
+    def test_parse_google_play_version_from_meta_or_sdk_payload(self):
+        meta_html = ('<html><meta itemprop="softwareVersion" content="1.2.1">'
+                     '<span>com.feifeiduck.capyplayer</span></html>')
+        self.assertEqual(ka.parse_google_play_version(meta_html, "com.feifeiduck.capyplayer"),
+                         "1.2.1")
+        sdk_html = ('<html>com.mountains.hills<script>AF_initDataCallback([null,'
+                    '[[["1.13.0"]],[[[45]]],["com.mountains.hills"]]])</script></html>')
+        self.assertEqual(ka.parse_google_play_version(sdk_html, "com.mountains.hills"), "1.13.0")
+        with self.assertRaises(ValueError):
+            ka.parse_google_play_version("", "com.mountains.hills")
+        with self.assertRaises(ValueError):
+            ka.parse_google_play_version(sdk_html, "com.hush.yamby")
+        with self.assertRaises(ValueError):
+            ka.parse_google_play_version("<html>没有版本</html>", "com.hush.yamby")
+
+    def test_google_play_refresh_updates_templates_syncs_follow_and_never_downgrades(self):
+        db = make_db()
+        now = 1_800_000_000
+        hills_follow = account_row(db, name="Hills 追新", template_key="hills",
+                                   device="PD2217", device_id="hills-follow-0001")
+        hills_custom = account_row(db, name="Hills 自定义", template_key="hills",
+                                   version_mode="custom", version="1.10.0",
+                                   device="PD2217", device_id="hills-custom-0002")
+        capy_follow = account_row(db, name="Capy 追新", template_key="capyplayer",
+                                  device_id="capy-follow-0003")
+        yamby_follow = account_row(db, name="Yamby 追新", template_key="yamby",
+                                   device_id="yamby-follow-0004")
+        self.assertEqual((hills_follow["version"], hills_follow["ua"]),
+                         ("1.11.0", "Hills/1.11.0 (android; 15)"))
+        self.assertEqual(yamby_follow["ua"], "Yamby/2.1.0.11(Android)")
+        versions = {
+            "com.mountains.hills": "1.13.0",
+            "com.hush.yamby": "2.0.5.5",
+            "com.feifeiduck.capyplayer": "1.2.1",
+        }
+        out = asyncio.run(ka.refresh_google_play_versions(
+            db, force=True, now=now, fetcher=self._fetcher(versions)))
+        results = {item["key"]: item for item in out["results"]}
+        self.assertEqual(results["hills"]["status"], "updated")
+        self.assertEqual(results["capyplayer"]["status"], "updated")
+        self.assertEqual(results["yamby"]["status"], "behind")
+        self.assertTrue(all(item["source"] == "google_play" for item in out["results"]))
+        templates = {item["key"]: item for item in ka.list_templates(db)}
+        self.assertEqual((templates["hills"]["version"], templates["hills"]["ua"]),
+                         ("1.13.0", "Hills/1.13.0 (android; 17)"))
+        self.assertEqual((templates["capyplayer"]["version"], templates["capyplayer"]["ua"]),
+                         ("1.2.1", "CapyPlayer/1.2.1"))
+        self.assertEqual((templates["yamby"]["version"], templates["yamby"]["ua"]),
+                         ("2.1.0.11", "Yamby/2.1.0.11(Android)"))
+        self.assertEqual(templates["hills"]["version_check"]["source"], "google_play")
+        self.assertEqual(templates["hills"]["version_check"]["source_id"], "com.mountains.hills")
+        hills_follow = ka.get_account(db, hills_follow["id"])
+        hills_custom = ka.get_account(db, hills_custom["id"])
+        capy_follow = ka.get_account(db, capy_follow["id"])
+        self.assertEqual((hills_follow["version"], hills_follow["ua"], hills_follow["device_id"]),
+                         ("1.13.0", "Hills/1.13.0 (android; 15)", "hills-follow-0001"))
+        self.assertEqual((hills_custom["version"], hills_custom["ua"], hills_custom["device_id"]),
+                         ("1.10.0", "Hills/1.10.0 (android; 15)", "hills-custom-0002"))
+        self.assertEqual((capy_follow["version"], capy_follow["ua"], capy_follow["device_id"]),
+                         ("1.2.1", "CapyPlayer/1.2.1", "capy-follow-0003"))
+        # 重启不能把自动升级过的安卓模板降回硬编码基线。
+        ka.init_schema(db)
+        templates = {item["key"]: item for item in ka.list_templates(db)}
+        self.assertEqual((templates["hills"]["version"], templates["hills"]["ua"]),
+                         ("1.13.0", "Hills/1.13.0 (android; 17)"))
+        self.assertEqual((templates["capyplayer"]["version"], templates["capyplayer"]["ua"]),
+                         ("1.2.1", "CapyPlayer/1.2.1"))
+        # Yamby 商店以后更高时再更新，保留其无空格 (Android) 格式。
+        versions["com.hush.yamby"] = "2.2.0.0"
+        asyncio.run(ka.refresh_google_play_versions(
+            db, force=True, now=now + 100, fetcher=self._fetcher(versions)))
+        templates = {item["key"]: item for item in ka.list_templates(db)}
+        self.assertEqual((templates["yamby"]["version"], templates["yamby"]["ua"]),
+                         ("2.2.0.0", "Yamby/2.2.0.0(Android)"))
+        yamby_follow = ka.get_account(db, yamby_follow["id"])
+        self.assertEqual((yamby_follow["version"], yamby_follow["ua"], yamby_follow["device_id"]),
+                         ("2.2.0.0", "Yamby/2.2.0.0(Android)", "yamby-follow-0004"))
+        # 商店回退时只记录 behind，不降级模板和追新任务。
+        versions["com.hush.yamby"] = "2.1.0.1"
+        asyncio.run(ka.refresh_google_play_versions(
+            db, force=True, now=now + 200, fetcher=self._fetcher(versions)))
+        self.assertEqual({item["key"]: item for item in ka.list_templates(db)}["yamby"]["version"],
+                         "2.2.0.0")
+
+    def test_google_play_failure_keeps_template_and_records_error(self):
+        db = make_db()
+        now = 1_800_000_000
+        versions = {"com.mountains.hills": "1.13.0", "com.hush.yamby": "2.0.5.5",
+                    "com.feifeiduck.capyplayer": "1.2.1"}
+        asyncio.run(ka.refresh_google_play_versions(
+            db, force=True, now=now,
+            fetcher=self._fetcher(versions, errors={"com.mountains.hills": "Google Play 超时"})))
+        hills = {item["key"]: item for item in ka.list_templates(db)}["hills"]
+        self.assertEqual(hills["version"], "1.11.0")
+        self.assertEqual(hills["version_check"]["status"], "error")
+        self.assertIn("Google Play 超时", hills["version_check"]["error"])
+        summary = ka.version_check_summary(db)
+        self.assertEqual(len(summary["items"]), 7)
+        android = {item["key"]: item for item in summary["items"]}
+        self.assertEqual(android["hills"]["source"], "google_play")
+        self.assertEqual(android["hills"]["package_id"], "com.mountains.hills")
+        self.assertEqual(android["capyplayer"]["status"], "updated")
+
+    def test_refresh_store_versions_combines_ios_and_android(self):
+        db = make_db()
+        now = 1_800_000_000
+        ios_calls, gp_calls = [], []
+
+        async def ios_fetch(app_id):
+            ios_calls.append(app_id)
+            return {"6443975850": "6.4.1", "6747369377": "10.0.25",
+                    "6801583759": "1.2", "6502967807": "1.0.18"}[app_id]
+
+        async def gp_fetch(package_id):
+            gp_calls.append(package_id)
+            return {"com.mountains.hills": "1.13.0", "com.hush.yamby": "2.0.5.5",
+                    "com.feifeiduck.capyplayer": "1.2.1"}[package_id]
+
+        out = asyncio.run(ka.refresh_store_versions(
+            db, force=True, now=now, app_store_fetcher=ios_fetch,
+            google_play_fetcher=gp_fetch))
+        results = {item["key"]: item for item in out["results"]}
+        self.assertEqual(len(ios_calls), 4)
+        self.assertEqual(len(gp_calls), 3)
+        self.assertEqual(results["eplayerx"]["source"], "app_store")
+        self.assertEqual(results["hills"]["source"], "google_play")
+        self.assertEqual(results["eplayerx"]["status"], "updated")
+        self.assertEqual(results["hills"]["status"], "updated")
+        self.assertEqual(results["yamby"]["status"], "behind")
+        self.assertEqual(results["capyplayer"]["status"], "updated")
+        self.assertEqual(out["summary"]["interval_days"], 15)
+        self.assertEqual(len(out["summary"]["items"]), 7)
+
+
+class VersionModeTests(unittest.TestCase):
+    def _fetcher(self, versions):
+        async def fetch(app_id):
+            return versions[app_id]
+        return fetch
+
+    def _versions(self, **overrides):
+        versions = {
+            "6443975850": "6.4.1",
+            "6747369377": "10.0.24",
+            "6801583759": "1.2",
+            "6502967807": "1.0.18",
+        }
+        for key, value in overrides.items():
+            versions[ka.APP_STORE_IOS_IDS[key]] = value
+        return versions
+
+    def test_replace_ua_version_preserves_client_format(self):
+        cases = [
+            ("senplayer", "SenPlayer/6.4.1", "6.5.0", "SenPlayer/6.5.0"),
+            ("eplayerx", "EPlayerX/10.0.24 (iPhone;iOS 27.3; Apple)", "10.1.0",
+             "EPlayerX/10.1.0 (iPhone;iOS 27.3; Apple)"),
+            ("rex", "Rex-Standard/1.2", "1.3", "Rex-Standard/1.3"),
+            ("lenna", "Lenna/1.0.18", "1.0.19", "Lenna/1.0.19"),
+        ]
+        for key, ua, version, expected in cases:
+            self.assertEqual(ka.template_ua_for_version(key, version, "iPhone", ua), expected)
+        self.assertEqual(ka.replace_ua_version("Forward-Standard/1.3.18", "1.4.0", "1.3.18"),
+                         "Forward-Standard/1.4.0")
+        self.assertEqual(ka.normalize_version_mode("follow"), "follow")
+        self.assertEqual(ka.normalize_version_mode("custom"), "custom")
+        self.assertEqual(ka.normalize_version_mode("weird", "follow"), "follow")
+
+    def test_new_template_account_defaults_follow_and_custom_override(self):
+        db = make_db()
+        follow = account_row(db)
+        self.assertEqual(follow["version_mode"], "follow")
+        self.assertEqual(follow["version"], "6.4.1")
+        self.assertEqual(follow["ua"], "SenPlayer/6.4.1")
+        custom = account_row(db, name="自定义版本", version_mode="custom", version="6.2.0")
+        self.assertEqual(custom["version_mode"], "custom")
+        self.assertEqual(custom["version"], "6.2.0")
+        self.assertEqual(custom["ua"], "SenPlayer/6.2.0")
+        self.assertEqual(custom["device_id"], custom["device_id"])
+        self.assertEqual({a["id"]: a["version_mode"] for a in ka.list_accounts(db)}[custom["id"]],
+                         "custom")
+
+    def test_old_database_migration_marks_existing_tasks_custom(self):
+        db = make_db()
+        old = account_row(db)
+        db.execute("ALTER TABLE emby_accounts DROP COLUMN version_mode")
+        db.commit()
+        ka.init_schema(db)
+        migrated = ka.get_account(db, old["id"])
+        self.assertEqual(migrated["version_mode"], "custom")
+        self.assertEqual(migrated["version"], "6.4.1")
+        fresh = account_row(db, name="迁移后新任务")
+        self.assertEqual(fresh["version_mode"], "follow")
+        self.assertEqual({a["id"]: a["version_mode"] for a in ka.list_accounts(db)}[old["id"]],
+                         "custom")
+
+    def test_follow_syncs_on_app_store_refresh_and_keeps_device_id(self):
+        db = make_db()
+        follow = account_row(db, name="追新任务", device_id="follow-device-0001")
+        custom = account_row(db, name="自定义任务", version_mode="custom",
+                             version="6.2.0", device_id="custom-device-0002")
+        eplayer = account_row(db, name="EPlayerX 追新", template_key="eplayerx",
+                              device_id="eplayer-device-0003")
+        self.assertEqual(eplayer["ua"], "EPlayerX/10.0.24 (iPhone;iOS 27.3; Apple)")
+        out = asyncio.run(ka.refresh_app_store_versions(
+            db, force=True, now=1_800_000_000,
+            fetcher=self._fetcher(self._versions(senplayer="6.5.0", eplayerx="10.1.0"))))
+        self.assertTrue(any(item["status"] == "updated" for item in out["results"]))
+        f = ka.get_account(db, follow["id"])
+        c = ka.get_account(db, custom["id"])
+        e = ka.get_account(db, eplayer["id"])
+        self.assertEqual((f["version"], f["ua"], f["device_id"]),
+                         ("6.5.0", "SenPlayer/6.5.0", "follow-device-0001"))
+        self.assertEqual((c["version"], c["ua"], c["device_id"]),
+                         ("6.2.0", "SenPlayer/6.2.0", "custom-device-0002"))
+        self.assertEqual((e["version"], e["ua"], e["device_id"]),
+                         ("10.1.0", "EPlayerX/10.1.0 (iPhone;iOS 27.3; Apple)",
+                          "eplayer-device-0003"))
+        # 商店回退版本或请求失败时，不降级追新任务，也不动自定义任务。
+        asyncio.run(ka.refresh_app_store_versions(
+            db, force=True, now=1_800_000_100,
+            fetcher=self._fetcher(self._versions(senplayer="6.3.0", eplayerx="9.9.9"))))
+        self.assertEqual(ka.get_account(db, follow["id"])["version"], "6.5.0")
+        self.assertEqual(ka.get_account(db, custom["id"])["version"], "6.2.0")
+
+    def test_save_and_delete_template_sync_follow_accounts_only(self):
+        db = make_db()
+        ka.save_template(db, {"key": "mysen", "name": "我的 Sen", "client": "SenPlayer",
+                              "version": "3.0.0", "device": "iPhone", "ua": "SenPlayer/3.0.0"})
+        follow = account_row(db, name="模板追新", template_key="mysen",
+                             device_id="tpl-follow-0001")
+        custom = account_row(db, name="模板自定义", template_key="mysen",
+                             version_mode="custom", version="3.0.0",
+                             device_id="tpl-custom-0002")
+        self.assertEqual(follow["version_mode"], "follow")
+        self.assertEqual(follow["version"], "3.0.0")
+        ka.save_template(db, {"key": "mysen", "name": "我的 Sen", "client": "SenPlayer",
+                              "version": "3.1.0", "device": "iPhone", "ua": "SenPlayer/3.1.0"})
+        f = ka.get_account(db, follow["id"])
+        c = ka.get_account(db, custom["id"])
+        self.assertEqual((f["version"], f["ua"], f["device_id"]),
+                         ("3.1.0", "SenPlayer/3.1.0", "tpl-follow-0001"))
+        self.assertEqual((c["version"], c["ua"], c["device_id"]),
+                         ("3.0.0", "SenPlayer/3.0.0", "tpl-custom-0002"))
+        ka.delete_template(db, "mysen")
+        f = ka.get_account(db, follow["id"])
+        c = ka.get_account(db, custom["id"])
+        self.assertEqual((f["template_key"], f["version_mode"], f["version"]),
+                         ("", "custom", "3.1.0"))
+        self.assertEqual((c["template_key"], c["version_mode"], c["version"]),
+                         ("", "custom", "3.0.0"))
+
+    def test_update_account_switches_version_mode_without_breaking_ua(self):
+        db = make_db()
+        acc = account_row(db, device_id="switch-device-0001")
+        acc = ka.update_account(db, acc["id"], {"version_mode": "custom", "version": "6.2.0"})
+        self.assertEqual((acc["version_mode"], acc["version"], acc["ua"]),
+                         ("custom", "6.2.0", "SenPlayer/6.2.0"))
+        acc = ka.update_account(db, acc["id"], {"version_mode": "follow"})
+        self.assertEqual((acc["version_mode"], acc["version"], acc["ua"]),
+                         ("follow", "6.4.1", "SenPlayer/6.4.1"))
+        self.assertEqual(acc["device_id"], "switch-device-0001")
+        acc = ka.update_account(db, acc["id"], {"template_key": "eplayerx", "version_mode": "custom",
+                                                "version": "10.0.30"})
+        self.assertEqual((acc["template_key"], acc["client"], acc["version"], acc["ua"]),
+                         ("eplayerx", "EPlayerX", "10.0.30",
+                          "EPlayerX/10.0.30 (iPhone;iOS 27.3; Apple)"))
+        acc = ka.update_account(db, acc["id"], {"template_key": "", "version_mode": "follow"})
+        self.assertEqual((acc["template_key"], acc["version_mode"]), ("", "custom"))
+
+    def test_no_template_account_is_forced_custom(self):
+        db = make_db()
+        acc = ka.create_account(db, {
+            "name": "无模板", "base_url": "https://emby.example.com",
+            "template_key": "", "version_mode": "follow",
+            "client": "SenPlayer", "version": "6.0.0", "device": "iPhone",
+            "ua": "SenPlayer/6.0.0", "device_id": "notpl-device-0001"})
+        self.assertEqual(acc["version_mode"], "custom")
+        acc = ka.update_account(db, acc["id"], {"version_mode": "follow"})
+        self.assertEqual(acc["version_mode"], "custom")
+        self.assertEqual(acc["version"], "6.0.0")
+
+    def test_custom_hills_template_key_uses_device_android_lock(self):
+        db = make_db()
+        ka.save_template(db, {"key": "myhills", "name": "我的 Hills", "client": "Hills",
+                              "version": "1.11.0", "device": "PD2608",
+                              "ua": "Hills/1.11.0 (android; 17)"})
+        acc = account_row(db, name="自定义 Hills", template_key="myhills", device="PD2217",
+                          device_id="myhills-device-0001")
+        self.assertEqual((acc["version_mode"], acc["ua"]),
+                         ("follow", "Hills/1.11.0 (android; 15)"))
+        ka.save_template(db, {"key": "myhills", "name": "我的 Hills", "client": "Hills",
+                              "version": "1.12.0", "device": "PD2608",
+                              "ua": "Hills/1.12.0 (android; 17)"})
+        synced = ka.get_account(db, acc["id"])
+        self.assertEqual(synced["ua"], "Hills/1.12.0 (android; 15)")
+
+    def test_hills_follow_sync_keeps_device_android_lock(self):
+        db = make_db()
+        acc = account_row(db, name="iQOO 10", template_key="hills", device="PD2217",
+                          device_id="hills-device-0001")
+        self.assertEqual(acc["ua"], "Hills/1.11.0 (android; 15)")
+        ka.save_template(db, {"key": "hills", "name": "Hills", "client": "Hills",
+                              "version": "1.12.0", "device": "PD2608",
+                              "ua": "Hills/1.12.0 (android; 17)"})
+        synced = ka.get_account(db, acc["id"])
+        self.assertEqual(synced["version"], "1.12.0")
+        self.assertEqual(synced["ua"], "Hills/1.12.0 (android; 15)")
+        self.assertEqual((synced["device"], synced["device_id"]), ("PD2217", "hills-device-0001"))
+
+
 class RhythmTests(unittest.TestCase):
     def test_play_seconds_map(self):
         self.assertEqual(ka.play_sec_by_runtime(15 * 60 * 10000000), 90)
