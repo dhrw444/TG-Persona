@@ -731,7 +731,7 @@ async function test(name,fn){
       for(const id of ['#sIsChat','#sClickBtn'])element(id).checked=true;element('#sRecognitionMode').value='captcha';
       let request;context.api=async(p,o)=>{request=[p,o];return {}};await run("saveAuto('signin')");
       assert.strictEqual(request[0],editing?'/api/autos/42':'/api/autos');assert.strictEqual(request[1].method,editing?'PUT':'POST');
-      const expected={type:'signin',name:'完整任务',target:'@dummy_bot',command:'/checkin',icon_url:'https://dummy.invalid/icon.png',is_chat:1,win_start:'09:00',win_end:'10:00',signin_independent:0,signin_second_enabled:0,signin_second_start:'12:00',signin_second_end:'12:30',signin_windows:'[["09:00","10:00"]]',signin_window_mode:'random',click_btn:1,btn_text:'签到',btn_emoji:'✅',click_times:3,click_interval:500,refresh_buttons:0,button_mode:'script',popup_success_kw:'',popup_fail_kw:'',command_delay:0,button_delay:2.7,result_delay:delay,result_timeout:timeout,result_mode:'auto',success_kw:'成功',fail_kw:'明确失败',points_pat:'积分:(\\d+)',retries:0,signin_recognition_mode:'captcha',signin_image_prompt:run('DEFAULT_SIGNIN_IMAGE_PROMPT'),signin_image_action:'reply',signin_captcha_source:'image',signin_captcha:1};
+      const expected={type:'signin',name:'完整任务',target:'@dummy_bot',command:'/checkin',icon_url:'https://dummy.invalid/icon.png',is_chat:1,win_start:'09:00',win_end:'10:00',signin_independent:0,signin_second_enabled:0,signin_second_start:'12:00',signin_second_end:'12:30',signin_windows:'[["09:00","10:00"]]',signin_window_mode:'random',signin_skip_enabled:0,signin_skip_min_days:7,signin_skip_max_days:11,click_btn:1,btn_text:'签到',btn_emoji:'✅',click_times:3,click_interval:500,refresh_buttons:0,button_mode:'script',popup_success_kw:'',popup_fail_kw:'',command_delay:0,button_delay:2.7,result_delay:delay,result_timeout:timeout,result_mode:'auto',success_kw:'成功',fail_kw:'明确失败',points_pat:'积分:(\\d+)',retries:0,signin_recognition_mode:'captcha',signin_image_prompt:run('DEFAULT_SIGNIN_IMAGE_PROMPT'),signin_image_action:'reply',signin_captcha_source:'image',signin_captcha:1};
       if(editing)expected.enabled=0;assert.deepStrictEqual(JSON.parse(request[1].body),expected);
     }
   });
@@ -1900,7 +1900,7 @@ async function test(name,fn){
   });
   await test('统一设置独立POST只保存三个keys，不连带AI或其他设置',async()=>{
     ex("selectedAccount='default';accountEpoch++;signinGlobalDirty=true;signinGlobalBusy=false");q('#signinGlobalEnabled').checked=true;q('#signinGlobalStart').value='00:05';q('#signinGlobalEnd').value='00:41';q('#aiProviderKey').value='mock-unsaved-key';q('#aiProviderBase').value='mock-unsaved-base';let requests=[];
-    app.api=async(p,o)=>{requests.push([p,o]);return {ok:true}};app.loadAutos=async()=>{};await ex('saveSigninGlobal()');assert.strictEqual(requests.length,1);assert.strictEqual(requests[0][0],'/api/settings');assert.strictEqual(requests[0][1].method,'POST');assert.deepStrictEqual(JSON.parse(requests[0][1].body),{signin_global_enabled:'1',signin_global_start:'00:05',signin_global_end:'00:41',signin_global_second_enabled:'0',signin_global_second_start:'12:00',signin_global_second_end:'12:30',signin_global_window_mode:'all'});assert.strictEqual(q('#aiProviderKey').value,'mock-unsaved-key');assert.strictEqual(q('#aiProviderBase').value,'mock-unsaved-base');assert.strictEqual(ex('signinGlobal.enabled'),true);assert(!q('#signinGlobalSave').disabled);
+    app.api=async(p,o)=>{requests.push([p,o]);return {ok:true}};app.loadAutos=async()=>{};await ex('saveSigninGlobal()');assert.strictEqual(requests.length,1);assert.strictEqual(requests[0][0],'/api/settings');assert.strictEqual(requests[0][1].method,'POST');assert.deepStrictEqual(JSON.parse(requests[0][1].body),{signin_global_enabled:'1',signin_global_start:'00:05',signin_global_end:'00:41',signin_global_second_enabled:'0',signin_global_second_start:'12:00',signin_global_second_end:'12:30',signin_global_window_mode:'all',signin_global_skip_enabled:'0',signin_global_skip_min_days:'7',signin_global_skip_max_days:'11'});assert.strictEqual(q('#aiProviderKey').value,'mock-unsaved-key');assert.strictEqual(q('#aiProviderBase').value,'mock-unsaved-base');assert.strictEqual(ex('signinGlobal.enabled'),true);assert(!q('#signinGlobalSave').disabled);
   });
   await test('统一设置修改及远端变更均清旧批量预览且提示单任务暂不生效',async()=>{
     ex('batchPreview={old:true};batchSeq=100;markSigninGlobalDirty()');assert.strictEqual(ex('batchPreview'),null);assert(q('#batchApplyBtn').disabled);assert.strictEqual(ex('batchSeq'),101);
@@ -1950,6 +1950,21 @@ async function test(name,fn){
     let sent=0;app.api=async()=>{sent++;throw new Error('<script>mock save failure')};q('#signinGlobalStart').value='24:00';await ex('saveSigninGlobal()');assert.strictEqual(sent,0);
     q('#signinGlobalStart').value='00:05';q('#signinGlobalEnd').value='00:41';await ex('saveSigninGlobal()');assert.strictEqual(sent,1);assert(!q('#signinGlobalSave').disabled);assert(q('#signinGlobalResult').textContent.includes('<script>mock save failure'));
     const save=slice('async function saveSigninGlobal(){','function followsGlobalWindow');assert(!/\/run|\/toggle|\/api\/tg|\/api\/ai/.test(save));
+  });
+  await test('BOT签到搜索框位于批量操作下方并过滤任务字段',async()=>{
+    const searchPos=html.indexOf('id="signinSearchWrap"'),batchPos=html.indexOf('id="batchOpsCard"'),listPos=html.indexOf('id="aListSign"');
+    assert(searchPos>batchPos&&searchPos<listPos,'BOT签到搜索框要放在批量操作下方、任务列表上方');
+    ex("autos=[{id:1,type:'signin',name:'纸片人签到',target:'@paper_bot',command:'/start',btn_kw:'签到',success_kw:'完成'},{id:2,type:'signin',name:'404签到',target:'@four_bot',command:'/go',btn_kw:'签到',success_kw:'成功'}];renderAutoList('signin')");
+    let markup=q('#aListSign').innerHTML;assert(markup.includes('纸片人签到')&&markup.includes('404签到'));
+    ex("onSigninSearch('paper')");
+    markup=q('#aListSign').innerHTML;assert(markup.includes('纸片人签到')&&!markup.includes('404签到'));
+    ex("onSigninSearch('成功')");
+    markup=q('#aListSign').innerHTML;assert(markup.includes('404签到')&&!markup.includes('纸片人签到'));
+    ex("onSigninSearch('不存在')");
+    markup=q('#aListSign').innerHTML;assert(!markup.includes('纸片人签到')&&!markup.includes('404签到'));
+    assert(q('#aEmptySign').textContent.includes('没有匹配'));
+    q('#signinSearch').value='不存在';ex("resetAccountCaches()");
+    assert.strictEqual(ex('signinQuery'),'');assert.strictEqual(q('#signinSearch').value,'');
   });
   await test('任务卡片默认收起，紧凑头部含选择图标名称状态执行箭头，底部保留管理',async()=>{
     ex("selectedAccount='default';accountEpoch++;openedAutoIds.clear();accounts=[{id:'default',label:'当前账号'}]");app.cardTask={id:7,type:'signin',name:'签到卡片',target:'@dummy',command:'/sign',win_start:'08:00',win_end:'12:00',enabled:1,last_result:{ts:1,ok:true,reply:'完成',detail:'测试详情'}};ex('autos=[cardTask];renderAutoList(\'signin\')');
@@ -3715,6 +3730,8 @@ async function test(name,fn){
     assert(run("cfEnvCompact({browser_preset:'current',screen_width:1366,screen_height:900,viewport_mode:'off'})").includes('VP 关'),'viewport 关闭时卡片要标 VP 关');
   });
   await test('网页签到流程可配置并只提供真实网页 UA',async()=>{
+    assert(js.includes("else if(h.action==='web_signin')")&&js.includes("add('网址',d.site||'')"),'Web 日志要显示完整网址');
+    assert(js.includes("if(h.action==='web_signin'&&d.site)add(d.site,0)")&&html.includes('log-url-tag'),'Web 日志标签不能截断网址');
     assert(html.includes('id="wUaPreset"'),'网页签到要有 UA 预设');
     assert(html.includes('id="wUA"'),'网页签到要有可编辑 UA');
     assert(html.includes('id="wSuccess"'),'网页签到要能改成功关键词');
@@ -4549,6 +4566,23 @@ async function test(name,fn){
     assert(cleanupPy.includes('LEGACY_MODULES')&&cleanupPy.includes('KEEP_ROOT'),'后端必须有固定白名单和保留清单');
     assert(cleanupPy.includes('data/legacy-cleanup'),'清理必须移入备份目录而不是直接删除');
     assert(!cleanupPy.includes('base.rglob')&&!cleanupPy.includes('glob(**)'),'清理不能扫描任意目录');
+  });
+  await test('BOT签到周期跳过支持单任务与统一时间并仅作用于BOT签到',async()=>{
+    assert(html.includes('id="sSkipEnabled"')&&html.includes('id="signinGlobalSkipEnabled"'));
+    ex("signinGlobalDirty=false;acceptSigninGlobalSettings({signin_global_enabled:'1',signin_global_start:'00:05',signin_global_end:'00:41',signin_global_skip_enabled:'1',signin_global_skip_min_days:'7',signin_global_skip_max_days:'11'})");
+    assert(q('#signinGlobalSkipEnabled').checked);assert.strictEqual(q('#signinGlobalSkipMin').value,'7');assert.strictEqual(q('#signinGlobalSkipMax').value,'11');
+    assert(q('#signinGlobalSummary').textContent.includes('连签 7–11 天后跳 1 天'));
+    let saved;app.api=async(p,o)=>{if(p==='/api/settings'&&o?.method==='POST')saved=JSON.parse(o.body);return {ok:true}};app.loadAutos=async()=>{};
+    ex('signinGlobalBusy=false');q('#signinGlobalSkipEnabled').checked=false;await ex('saveSigninGlobal()');assert.strictEqual(saved.signin_global_skip_enabled,'0');assert.strictEqual(saved.signin_global_skip_min_days,'7');assert.strictEqual(saved.signin_global_skip_max_days,'11');
+    let posted=0;app.api=async()=>{posted++;return {ok:true}};q('#signinGlobalSkipEnabled').checked=true;q('#signinGlobalSkipMin').value='12';q('#signinGlobalSkipMax').value='7';ex('signinGlobalBusy=false');await ex('saveSigninGlobal()');assert.strictEqual(posted,0);assert(q('#toast').textContent.includes('最小天数不能大于最大天数'));
+    ex("signinGlobal={enabled:false,start:'00:05',end:'00:41',secondEnabled:false,secondStart:'12:00',secondEnd:'12:30',mode:'all',skipEnabled:false,skipMin:7,skipMax:11};cancelAutoEdit('signin')");
+    q('#sName').value='周期跳过';q('#sTarget').value='@dummy_bot';q('#sCmd').value='/sign';q('#sSkipEnabled').checked=true;q('#sSkipMin').value='7';q('#sSkipMax').value='11';ex('syncSigninSkipFields()');assert(q('#sSkipHint').textContent.includes('第 8–12 天'));
+    let body;app.api=async(_p,o)=>{body=JSON.parse(o.body);return {ok:true,id:99}};app.loadAutos=async()=>{};await ex("saveAuto('signin')");assert.strictEqual(body.signin_skip_enabled,1);assert.strictEqual(body.signin_skip_min_days,7);assert.strictEqual(body.signin_skip_max_days,11);
+    ex("cancelAutoEdit('signin');autos=[{id:77,type:'signin',name:'x',target:'@x',command:'/x',win_start:'08:00',win_end:'12:00',signin_skip_enabled:1,signin_skip_min_days:5,signin_skip_max_days:9,enabled:0}];editAutoItem(77)");assert(q('#sSkipEnabled').checked);assert.strictEqual(q('#sSkipMin').value,'5');assert.strictEqual(q('#sSkipMax').value,'9');
+    assert(ex("autoWindow({type:'signin',win_start:'08:00',win_end:'12:00',effective_skip_enabled:true,effective_skip_min_days:7,effective_skip_max_days:11,skip_next_day:'2026-11-08'})").includes('周期跳过：连签 7–11 天后跳 1 天（下次 2026-11-08）'));
+    assert(ex("autoWindow({type:'signin',win_start:'08:00',win_end:'12:00',effective_skip_enabled:true,skip_today:true})").includes('今日周期跳过'));
+    assert(!ex("autoWindow({type:'signin_poem',win_start:'08:00',win_end:'12:00',effective_skip_enabled:true})").includes('周期跳过'));
+    ex("cancelAutoEdit('signin')");
   });
   const declared=(fs.readFileSync(__filename,'utf8').match(/^\s*await test\(/gm)||[]).length;
   if(failures.length)throw new Error('前端回归失败 '+failures.length+' 项：'+failures.map(([n])=>n).join('；'));
